@@ -1,0 +1,48 @@
+import type { Agent, Kind, Level } from "./office.js";
+
+const DRAFT: Kind[] = ["draft_email", "draft_document", "draft_invite"];
+const REVERSIBLE: Kind[] = ["file_document", "create_task", "update_crm"];
+const ALWAYS_HUMAN: Kind[] = ["post_entry", "payment", "bank_change", "delete"];
+export const SPOT_CHECK_EVERY = 10;
+
+export type Verdict = "auto" | "approve" | "deny";
+
+export function decide(agent: Agent, kind: Kind, level: Level, templated = false, sequence = 0): Verdict {
+  if (!agent.may.includes(kind)) return "deny";
+  if (ALWAYS_HUMAN.includes(kind)) return "approve";
+  if (DRAFT.includes(kind)) return "auto";
+  if (REVERSIBLE.includes(kind) && level !== "trainee") return "auto";
+  if (kind === "send_email" && level === "senior" && templated)
+    return sequence % SPOT_CHECK_EVERY === 0 ? "approve" : "auto";
+  return "approve";
+}
+
+export interface Payload {
+  to?: string; subject?: string; body?: string;
+  vendor?: string | null; invoice_no?: string | null; po?: string | null; amount?: number | null;
+}
+export interface PurchaseOrder { vendor: string; amount: number }
+
+export function review(kind: Kind, p: Payload, order?: PurchaseOrder, alreadyPosted = false): string[] {
+  const problems: string[] = [];
+  const text = p.body ?? "";
+  if (p.body !== undefined && !text.trim()) problems.push("empty text");
+  if (/\{\w+\}|\[(?:name|date|amount|client)\]|TODO/i.test(text)) problems.push("unfilled placeholder");
+  if (kind === "draft_email" || kind === "send_email") {
+    if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(p.to ?? "")) problems.push("recipient is not one valid address");
+    if (/\b\d[\d -]{8,}\d\b/.test(text)) problems.push("text contains what looks like an account number");
+    if (/[\r\n]/.test(p.subject ?? "")) problems.push("subject has a line break");
+  }
+  if (kind === "post_entry") {
+    for (const field of ["vendor", "invoice_no", "po", "amount"] as const) if (!p[field]) problems.push(`missing ${field}`);
+    if (!order) problems.push("purchase order not found");
+    else {
+      if (p.vendor && order.vendor.trim().toLowerCase() !== p.vendor.trim().toLowerCase())
+        problems.push("vendor differs from the purchase order");
+      if (p.amount && Math.round(p.amount * 100) !== Math.round(order.amount * 100))
+        problems.push("amount differs from the purchase order");
+    }
+    if (alreadyPosted) problems.push("this invoice was already posted");
+  }
+  return problems;
+}

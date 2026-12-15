@@ -1,0 +1,146 @@
+import sqlite3 from "sqlite3";
+import { open, type Database } from "sqlite";
+import { AGENTS } from "./office.js";
+
+/** Something you can run SQL on: the database itself, or the open transaction. */
+export interface Conn {
+  all<T>(sql: string, args?: unknown[]): Promise<T[]>;
+  run(sql: string, args?: unknown[]): Promise<{ insertId: number; affectedRows: number }>;
+}
+export interface Db extends Conn {
+  transaction<T>(work: (c: Conn) => Promise<T>): Promise<T>;
+  end(): Promise<void>;
+}
+
+export function connect(url: string): Db {
+  const ready: Promise<Database> = open({ filename: url.replace(/^sqlite:\/\//, ""), driver: sqlite3.Database })
+    .then(async (d) => {
+      await d.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+      return d;
+    });
+
+  const raw: Conn = {
+    async all<T>(sql: string, args: unknown[] = []) { return (await ready).all(sql, args) as Promise<T[]>; },
+    async run(sql, args = []) {
+      const r = await (await ready).run(sql, args);
+      return { insertId: r.lastID ?? 0, affectedRows: r.changes ?? 0 };
+    },
+  };
+
+  // One connection, so everything takes turns. Otherwise other requests would join an open transaction.
+  let tail: Promise<unknown> = Promise.resolve();
+  const turn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = tail.then(work, work);
+    tail = next.catch(() => {});
+    return next;
+  };
+
+  return {
+    all: <T>(sql: string, args?: unknown[]) => turn(() => raw.all<T>(sql, args)),
+    run: (sql, args) => turn(() => raw.run(sql, args)),
+    transaction: (work) => turn(async () => {
+      await raw.run("BEGIN IMMEDIATE");
+      try {
+        const result = await work(raw);
+        await raw.run("COMMIT");
+        return result;
+      } catch (error) {
+        await raw.run("ROLLBACK");
+        throw error;
+      }
+    }),
+    end: () => turn(async () => (await ready).close()),
+  };
+}
+
+export const rows = <T>(db: Conn, sql: string, args: unknown[] = []) => db.all<T>(sql, args);
+export const exec = (db: Conn, sql: string, args: unknown[] = []) => db.run(sql, args);
+export const tx = <T>(db: Db, work: (c: Conn) => Promise<T>) => db.transaction(work);
+export const json = <T>(value: unknown): T => (typeof value === "string" ? JSON.parse(value) : value) as T;
+/** "?,?,?" for an IN (...) list. */
+export const marks = (list: unknown[]) => list.map(() => "?").join(",");
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL, role TEXT NOT NULL,
+    department TEXT NOT NULL, floor TEXT NOT NULL DEFAULT '*', active BOOLEAN NOT NULL DEFAULT 1)`,
+  `CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at DATETIME NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY AUTOINCREMENT, workflow TEXT NOT NULL,
+    department TEXT NOT NULL, floor TEXT NOT NULL DEFAULT '*', input TEXT NOT NULL, created_by INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued', error TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(created_by) REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, step_no INTEGER NOT NULL,
+    agent TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
+    status TEXT NOT NULL,
+    note TEXT, approved_by INTEGER, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(case_id, step_no), FOREIGN KEY(case_id) REFERENCES cases(id))`,
+  `CREATE TABLE IF NOT EXISTS agent_levels(agent TEXT, kind TEXT,
+    level TEXT NOT NULL DEFAULT 'trainee', streak INTEGER NOT NULL DEFAULT 0,
+    since DATETIME NOT NULL, last_error DATETIME, PRIMARY KEY(agent, kind))`,
+  `CREATE TABLE IF NOT EXISTS purchase_orders(po TEXT PRIMARY KEY, vendor TEXT NOT NULL, amount NUMERIC(14,2) NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS posted_invoices(vendor TEXT, invoice_no TEXT, action_id INTEGER NOT NULL,
+    PRIMARY KEY(vendor, invoice_no))`,
+  `CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    case_id INTEGER, actor TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  // Building: levels -> departments -> projects -> tasks, and the agents that do the tasks.
+  `CREATE TABLE IF NOT EXISTS levels(code TEXT PRIMARY KEY, name TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS departments(id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL,
+    key TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(level, key), FOREIGN KEY(level) REFERENCES levels(code))`,
+  `CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY AUTOINCREMENT, department_id INTEGER NOT NULL,
+    name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'planned', due TEXT,
+    created_by INTEGER NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(department_id) REFERENCES departments(id))`,
+  `CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,
+    title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', agent TEXT NOT NULL, kind TEXT NOT NULL,
+    recipient TEXT NOT NULL DEFAULT '', case_id INTEGER, created_by INTEGER NOT NULL,
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, title TEXT NOT NULL, job TEXT NOT NULL,
+    department TEXT NOT NULL, level TEXT NOT NULL DEFAULT '*', may TEXT NOT NULL,
+    sensitive BOOLEAN NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT 1, builtin BOOLEAN NOT NULL DEFAULT 0)`,
+];
+
+export async function migrate(db: Db): Promise<void> {
+  for (const statement of SCHEMA) await db.run(statement);
+  // Databases made before floors existed.
+  for (const table of ["users", "cases"]) {
+    const columns = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!columns.some((c) => c.name === "floor")) await db.run(`ALTER TABLE ${table} ADD COLUMN floor TEXT NOT NULL DEFAULT '*'`);
+  }
+  await db.run("INSERT OR IGNORE INTO settings VALUES('stopped','0')");
+
+  for (const [name, a] of Object.entries(AGENTS))
+    await db.run("INSERT OR IGNORE INTO agents(id,title,job,department,may,sensitive,builtin) VALUES(?,?,?,?,?,?,1)",
+      [name, a.title, a.job, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0]);
+
+  // Give automatically-created locations a human-friendly name (for example, Ground
+  // instead of "Level ground"). Keep explicitly renamed locations unchanged.
+  const generatedLevels = await db.all<{ code: string; name: string }>("SELECT code,name FROM levels");
+  for (const level of generatedLevels) {
+    if (level.name === `Level ${level.code}`) {
+      const name = level.code.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      await db.run("UPDATE levels SET name=? WHERE code=?", [name, level.code]);
+    }
+  }
+
+  // First start: keep floors already used by users or cases, else make Ground with three departments.
+  if (!(await db.all("SELECT 1 FROM levels")).length) {
+    const used = await db.all<{ floor: string }>("SELECT floor FROM users WHERE floor<>'*' UNION SELECT floor FROM cases WHERE floor<>'*'");
+    for (const code of used.length ? used.map((u) => u.floor) : ["ground"]) {
+      const name = code.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      await db.run("INSERT INTO levels VALUES(?,?)", [code, name]);
+      for (const [key, name] of [["admin", "Admin"], ["finance", "Finance"], ["sales", "Sales"]])
+        await db.run("INSERT INTO departments(level,key,name) VALUES(?,?,?)", [code, key, name]);
+    }
+  }
+}
+
+export const audit = (db: Conn, caseId: number | null, actor: string, event: string, detail: object = {}) =>
+  exec(db, "INSERT INTO audit_log(case_id,actor,event,detail) VALUES(?,?,?,?)", [caseId ?? null, actor, event, JSON.stringify(detail)]);
+
+export async function isStopped(db: Conn): Promise<boolean> {
+  const [row] = await db.all<{ value: string }>("SELECT value FROM settings WHERE name='stopped'");
+  return row?.value !== "0";
+}

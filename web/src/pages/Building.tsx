@@ -1,0 +1,240 @@
+import { useState } from "react";
+import { api, type Agent, type Department, type Level, type Me, type Project, type Task } from "../api";
+import type { Report } from "../App";
+import { Empty, hue, kindName, Modal, Pill, sentence } from "../ui";
+import { useList } from "../useList";
+
+const STATUS: Record<string, [string, string]> = { planned: ["Planned", "idle"], active: ["Active", "info"], on_hold: ["On hold", "warn"], done: ["Done", "ok"] };
+const EMAIL = ["draft_email", "send_email"];
+const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email"];
+
+type Props = { me: Me; levels?: Level[]; reload: () => void; levelCode?: string; projectId?: string; report: Report };
+type Dialog = "level" | "rename" | "department" | "project";
+
+export function Building({ me, levels, reload, levelCode, projectId, report }: Props) {
+  const [dialog, setDialog] = useState<Dialog>();
+  const [filter, setFilter] = useState<number>();
+  const [projects, reloadProjects] = useList<Project>("/projects", report);
+  if (!levels || !projects) return <p>Loading…</p>;
+
+  const level = levels.find((l) => l.code === levelCode) ?? levels[0];
+  const project = projects.find((p) => String(p.id) === projectId && p.level === level?.code);
+  const admin = me.role === "admin";
+  const refresh = () => { reload(); void reloadProjects(); };
+  const act = (path: string, body: object = {}) => api(path, body).then(refresh, report);
+
+  if (!level) return (
+    <>
+      <Empty title="No locations yet">{admin ? "Add the first location, then its departments." : "Ask an admin to give you a location."}</Empty>
+      {admin && <button className="primary" onClick={() => setDialog("level")}>Add location</button>}
+      {dialog === "level" && <LevelDialog onClose={() => setDialog(undefined)} refresh={refresh} />}
+    </>
+  );
+
+  const selected = level.departments.find((d) => d.id === filter);
+  const here = projects.filter((p) => p.level === level.code && (!selected || p.department_id === selected.id));
+
+  return (
+    <div className="building">
+      <nav className="lift" aria-label="Levels">
+        {admin && <button className="add-floor" onClick={() => setDialog("level")}>Add location</button>}
+        {[...levels].reverse().map((l) => (
+          <a key={l.code} href={`#building/${l.code}`} aria-current={l.code === level.code ? "true" : undefined} onClick={() => setFilter(undefined)}>
+            <b>⌂</b>
+            <span><strong>{l.name}</strong><small>{l.departments.length} departments, {projects.filter((p) => p.level === l.code).length} projects</small></span>
+          </a>
+        ))}
+      </nav>
+
+      {project ? (
+        <ProjectView key={project.id} me={me} level={level} project={project} refresh={refresh} report={report} />
+      ) : (
+        <div className="floor">
+          <div className="heading">
+            <h2>{level.name}</h2>
+            {admin && <div className="row">
+              <button onClick={() => setDialog("rename")}>Rename</button>
+              <button onClick={() => window.confirm(`Delete ${level.name}?`) && act(`/levels/${level.code}/delete`)}>Delete location</button>
+            </div>}
+          </div>
+
+          <section aria-labelledby="departments">
+            <div className="heading">
+              <h3 id="departments">Departments</h3>
+              {admin && <button onClick={() => setDialog("department")}>Add department</button>}
+            </div>
+            {level.departments.length ? (
+              <ul className="departments">
+                {level.departments.map((d) => (
+                  <li key={d.id} style={{ "--hue": hue(d.key) } as React.CSSProperties} className={d.id === selected?.id ? "selected" : ""}>
+                    <button className="tile" aria-pressed={d.id === selected?.id} onClick={() => setFilter(d.id === selected?.id ? undefined : d.id)}>
+                      <strong>{d.name}</strong>
+                      <span>{d.agents} {d.agents === 1 ? "agent" : "agents"}</span>
+                      <span>{d.open} open {d.open === 1 ? "project" : "projects"}</span>
+                    </button>
+                    {admin && d.projects === 0 && <button className="remove" aria-label={`Delete ${d.name}`} title="Delete department"
+                      onClick={() => window.confirm(`Delete the ${d.name} department from ${level.name}?`) && act(`/departments/${d.id}/delete`)}>×</button>}
+                  </li>
+                ))}
+              </ul>
+            ) : <Empty title="No departments on this level">Add one before creating projects.</Empty>}
+          </section>
+
+          <section aria-labelledby="projects">
+            <div className="heading">
+              <h3 id="projects">{selected ? `${selected.name} projects` : "Projects"}</h3>
+              <div className="row">
+                {selected && <button onClick={() => setFilter(undefined)}>Show all departments</button>}
+                {me.role !== "staff" && level.departments.length > 0 && <button className="primary" onClick={() => setDialog("project")}>Add project</button>}
+              </div>
+            </div>
+            {here.length ? (
+              <div className="card table">
+                <table>
+                  <thead><tr><th>Project</th><th>Department</th><th>Status</th><th>Tasks finished</th><th>Due</th></tr></thead>
+                  <tbody>
+                    {here.map((p) => (
+                      <tr key={p.id}>
+                        <td><a className="name" href={`#building/${level.code}/${p.id}`}>{p.name}</a>{p.description && <small>{p.description}</small>}</td>
+                        <td><span className="tag" style={{ "--hue": hue(p.department) } as React.CSSProperties}>{p.department_name}</span></td>
+                        <td><Pill tone={STATUS[p.status]?.[1]}>{STATUS[p.status]?.[0]}</Pill></td>
+                        <td><span className="progress"><i style={{ width: `${p.tasks ? (p.finished / p.tasks) * 100 : 0}%` }} /></span>{p.finished} of {p.tasks}</td>
+                        <td>{p.due || "No date"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <Empty title="No projects here yet">A project holds the tasks you give to agents.</Empty>}
+          </section>
+        </div>
+      )}
+
+      {dialog === "level" && <LevelDialog onClose={() => setDialog(undefined)} refresh={refresh} />}
+      {dialog === "rename" && (
+        <Modal title="Rename location" onClose={() => setDialog(undefined)} onSubmit={(f) => api(`/levels/${level.code}`, { name: f.get("name") }).then(refresh)}>
+          <label>Name<input name="name" defaultValue={level.name} maxLength={60} required autoFocus /></label>
+        </Modal>
+      )}
+      {dialog === "department" && (
+        <Modal title={`Add department to ${level.name}`} submit="Add department" onClose={() => setDialog(undefined)}
+          onSubmit={(f) => api("/departments", { level: level.code, name: f.get("name") }).then(refresh)}>
+          <label>Name<input name="name" list="known" maxLength={60} required autoFocus placeholder="Marketing" /></label>
+          <datalist id="known">{[...new Set(levels.flatMap((l) => l.departments.map((d) => d.name)))].map((n) => <option key={n} value={n} />)}</datalist>
+          <p className="hint">A department with the same name on another level shares its agents.</p>
+        </Modal>
+      )}
+      {dialog === "project" && (
+        <Modal title={`Add project on ${level.name}`} submit="Add project" onClose={() => setDialog(undefined)}
+          onSubmit={(f) => api("/projects", { ...Object.fromEntries(f), department_id: Number(f.get("department_id")) }).then(refresh)}>
+          <label>Project name<input name="name" maxLength={60} required autoFocus /></label>
+          <label>Department<select name="department_id" defaultValue={selected?.id}>
+            {level.departments.map((d: Department) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Description<textarea name="description" rows={3} maxLength={2000} /></label>
+          <label>Due date<input name="due" type="date" /></label>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function LevelDialog({ onClose, refresh }: { onClose: () => void; refresh: () => void }) {
+  return (
+    <Modal title="Add location" submit="Add location" onClose={onClose}
+      onSubmit={(f) => api<{ code: string }>("/levels", { name: f.get("name") }).then(({ code }) => { refresh(); location.hash = `building/${code}`; })}>
+      <label>Name<input name="name" maxLength={60} required autoFocus placeholder="Head Office" /></label>
+    </Modal>
+  );
+}
+
+function taskState(t: Task): [string, string] {
+  if (!t.case_id) return ["Not started", "idle"];
+  if (t.case_status === "failed" || t.action_status === "failed" || t.action_status === "unknown") return ["Failed", "bad"];
+  if (t.action_status === "blocked") return ["Blocked", "bad"];
+  if (t.action_status === "rejected") return ["Rejected", "bad"];
+  if (t.action_status === "pending") return ["Needs approval", "warn"];
+  if (t.action_status === "done") return ["Done", "ok"];
+  return ["Agent working", "info"];
+}
+
+function ProjectView({ me, level, project, refresh, report }: { me: Me; level: Level; project: Project; refresh: () => void; report: Report }) {
+  const [tasks, reload] = useList<Task>(`/projects/${project.id}/tasks`, report);
+  const [agents] = useList<Agent>("/agents", report);
+  const [adding, setAdding] = useState(false);
+  const team = agents?.filter((a) => a.active && a.department === project.department && (a.level === "*" || a.level === level.code)
+    && a.may.some((k) => TASK_KINDS.includes(k)));
+  const update = () => { void reload(); refresh(); };
+  const act = (path: string, body: object = {}) => api(path, body).then(update, report);
+
+  return (
+    <div className="floor">
+      <a className="back" href={`#building/${level.code}`}>Back to {level.name}</a>
+      <div className="heading">
+        <div>
+          <h2>{project.name}</h2>
+          <p className="muted">{project.department_name}{project.due && `, due ${project.due}`}</p>
+        </div>
+        {me.role !== "staff" && <div className="row">
+          <select aria-label="Project status" value={project.status} onChange={(e) => act(`/projects/${project.id}`, { status: e.target.value })}>
+            {Object.entries(STATUS).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <button onClick={() => window.confirm(`Delete ${project.name}?`) &&
+            api(`/projects/${project.id}/delete`, {}).then(() => { refresh(); location.hash = `building/${level.code}`; }, report)}>Delete</button>
+        </div>}
+      </div>
+      {project.description && <p className="description">{project.description}</p>}
+
+      <section aria-labelledby="tasks">
+        <div className="heading">
+          <h3 id="tasks">Tasks</h3>
+          <button className="primary" disabled={!team?.length} onClick={() => setAdding(true)}>Add task</button>
+        </div>
+        {team && !team.length && <p className="banner">No agent in {project.department_name} can take tasks yet. <a href="#agents">Add an agent</a>.</p>}
+        {tasks?.length ? (
+          <div className="card table">
+            <table>
+              <thead><tr><th>Task</th><th>Agent</th><th>State</th><th><span className="sr">Actions</span></th></tr></thead>
+              <tbody>
+                {tasks.map((t) => {
+                  const [label, tone] = taskState(t);
+                  return (
+                    <tr key={t.id}>
+                      <td><strong>{t.title}</strong><small>{kindName(t.kind)}{t.recipient && ` to ${t.recipient}`}</small></td>
+                      <td>{t.agent_title ?? t.agent}</td>
+                      <td>{label === "Needs approval" ? <a href="#approvals"><Pill tone={tone}>{label}</Pill></a>
+                        : label === "Blocked" || label === "Failed" ? <a href="#problems"><Pill tone={tone}>{label}</Pill></a> : <Pill tone={tone}>{label}</Pill>}</td>
+                      <td className="end">{t.case_id ? <small>Case {t.case_id}</small> : <div className="row">
+                        <button className="primary" onClick={() => act(`/tasks/${t.id}/run`)}>Give to agent</button>
+                        <button onClick={() => act(`/tasks/${t.id}/delete`)}>Delete</button>
+                      </div>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty title="No tasks yet">Add a task, pick the agent, then give it to them.</Empty>}
+      </section>
+      {adding && team && <TaskDialog team={team} project={project} onClose={() => setAdding(false)} done={update} />}
+    </div>
+  );
+}
+
+function TaskDialog({ team, project, onClose, done }: { team: Agent[]; project: Project; onClose: () => void; done: () => void }) {
+  const [agentId, setAgentId] = useState(team[0]!.id);
+  const allowed = (team.find((a) => a.id === agentId) ?? team[0]!).may.filter((k) => TASK_KINDS.includes(k));
+  const [picked, setKind] = useState(allowed[0]!);
+  const kind = allowed.includes(picked) ? picked : allowed[0]!;
+  return (
+    <Modal title="Add task" submit="Add task" onClose={onClose}
+      onSubmit={(f) => api(`/projects/${project.id}/tasks`, Object.fromEntries(f)).then(done)}>
+      <label>Task<input name="title" maxLength={150} required autoFocus placeholder="Prepare the kickoff agenda" /></label>
+      <label>Agent<select name="agent" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+        {team.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label>
+      <label>Type of work<select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+        {allowed.map((k) => <option key={k} value={k}>{sentence(kindName(k))}</option>)}</select></label>
+      {EMAIL.includes(kind) && <label>Recipient email<input name="recipient" type="email" required /></label>}
+      <label>Instructions for the agent<textarea name="details" rows={4} maxLength={5000} /></label>
+    </Modal>
+  );
+}

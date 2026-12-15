@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().default(3000),
+  HOST: z.string().default("127.0.0.1"),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  APP_ORIGIN: z.url().default("http://localhost:3000"),
+  DATABASE_URL: z.string().startsWith("sqlite://", "must start with sqlite://"),
+  MODEL_MODE: z.enum(["fake", "live"]).default("fake"),
+  ALLOW_FAKE_IN_PRODUCTION: z.string().optional(),
+  LOCAL_URL: z.string().optional(),
+  LOCAL_MODEL: z.string().optional(),
+  LOCAL_KEY: z.string().optional(),
+  LOCAL_ALLOWED_HOSTS: z.string().default(""),
+  CLOUD_URL: z.string().optional(),
+  CLOUD_MODEL: z.string().optional(),
+  CLOUD_KEY: z.string().optional(),
+  MAIL_PROVIDER: z.enum(["record", "gmail", "outlook"]).default("record"),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REFRESH_TOKEN: z.string().optional(),
+  MS_TENANT_ID: z.string().optional(),
+  MS_CLIENT_ID: z.string().optional(),
+  MS_CLIENT_SECRET: z.string().optional(),
+  MS_REFRESH_TOKEN: z.string().optional(),
+  WEBHOOK_URL: z.string().optional(),
+  WEBHOOK_SECRET: z.string().optional(),
+});
+
+export type Config = z.infer<typeof schema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // Empty values in .env mean "not set".
+  const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ""));
+  const config = schema.parse(clean);
+  if (config.NODE_ENV === "production" && config.MODEL_MODE === "fake" && config.ALLOW_FAKE_IN_PRODUCTION !== "yes")
+    throw new Error("MODEL_MODE=fake is not allowed in production");
+  if (config.WEBHOOK_URL && (config.WEBHOOK_SECRET?.length ?? 0) < 32)
+    throw new Error("WEBHOOK_SECRET must be at least 32 characters");
+  return config;
+}
