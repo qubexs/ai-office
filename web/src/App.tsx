@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type DashboardData, type Level, type Me } from "./api";
+import { Accounting } from "./pages/Accounting";
 import { Actions } from "./pages/Actions";
 import { Agents } from "./pages/Agents";
 import { Building } from "./pages/Building";
 import { Cases } from "./pages/Cases";
 import { Dashboard } from "./pages/Dashboard";
 import { PurchaseOrders } from "./pages/PurchaseOrders";
+import { Reports } from "./pages/Reports";
+import { Runtime } from "./pages/Runtime";
+import { WhatsApp } from "./pages/WhatsApp";
 import { sentence } from "./ui";
 import { useData, useList } from "./useList";
 
 export type Report = (error: unknown) => void;
-const PAGES = { building: "Building", dashboard: "Dashboard", approvals: "Approvals", problems: "Problems",
-  cases: "Cases", agents: "Agents", orders: "Purchase orders" };
+const PAGES = { building: "Building", dashboard: "Dashboard", runtime: "Runtime & nodes", approvals: "Approvals", problems: "Problems",
+  cases: "Cases", agents: "Agents", reports: "Reports & KPIs", accounting: "Accounting", orders: "Purchase orders", whatsapp: "WhatsApp" };
 export type Page = keyof typeof PAGES;
 
 export function App() {
@@ -47,7 +51,7 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
   const [levels, reloadLevels] = useList<Level>("/org", report);
   const [summary] = useData<DashboardData>("/dashboard", report);
   const go = (to: Page) => { location.hash = to; };
-  const pages = (Object.keys(PAGES) as Page[]).filter((p) => p !== "orders" || me.role === "admin" || me.department === "finance");
+  const pages = (Object.keys(PAGES) as Page[]).filter((p) => (p !== "orders" && p !== "accounting") || me.role === "admin" || me.department === "finance" || me.department === "*");
   const count: Partial<Record<Page, number>> = { approvals: summary?.pending, problems: summary?.problems };
 
   return (
@@ -85,11 +89,15 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
           {error && <p role="alert" className="banner error">{error}</p>}
           {page === "building" && <Building me={me} levels={levels} reload={reloadLevels} levelCode={levelCode} projectId={projectId} report={report} />}
           {page === "dashboard" && <Dashboard levels={levels} report={report} onNavigate={go} />}
+          {page === "runtime" && <Runtime report={report} />}
           {page === "approvals" && <Actions key="p" view="pending" me={me} levels={levels} report={report} />}
           {page === "problems" && <Actions key="x" view="problems" me={me} levels={levels} report={report} />}
           {page === "cases" && <Cases me={me} levels={levels} report={report} />}
           {page === "agents" && <Agents me={me} levels={levels} report={report} />}
+          {page === "reports" && <Reports levels={levels} report={report} />}
+          {page === "accounting" && <Accounting report={report} />}
           {page === "orders" && <PurchaseOrders me={me} report={report} />}
+          {page === "whatsapp" && <WhatsApp me={me} levels={levels} report={report} />}
         </main>
       </div>
     </div>

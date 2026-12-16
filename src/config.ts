@@ -26,6 +26,14 @@ const schema = z.object({
   MS_REFRESH_TOKEN: z.string().optional(),
   WEBHOOK_URL: z.string().optional(),
   WEBHOOK_SECRET: z.string().optional(),
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  WHATSAPP_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_FLOOR: z.string().default("ground"),
+  WORKER_NAME: z.string().optional(),
+  WORKER_DEPARTMENT: z.string().default("*"),
+  WORKER_FLOOR: z.string().default("*"),
 });
 
 export type Config = z.infer<typeof schema>;

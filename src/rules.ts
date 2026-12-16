@@ -33,6 +33,10 @@ export function review(kind: Kind, p: Payload, order?: PurchaseOrder, alreadyPos
     if (/\b\d[\d -]{8,}\d\b/.test(text)) problems.push("text contains what looks like an account number");
     if (/[\r\n]/.test(p.subject ?? "")) problems.push("subject has a line break");
   }
+  if (kind === "send_whatsapp") {
+    if (!/^\+?[0-9][0-9 ()-]{5,20}$/.test(p.to ?? "")) problems.push("recipient is not one valid phone number");
+    if (text.length > 4000) problems.push("WhatsApp text is longer than 4000 characters");
+  }
   if (kind === "post_entry") {
     for (const field of ["vendor", "invoice_no", "po", "amount"] as const) if (!p[field]) problems.push(`missing ${field}`);
     if (!order) problems.push("purchase order not found");

@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,10 +12,80 @@ import { audit, exec, isStopped, json, marks, rows, type Db } from "./db.js";
 import { openCase, Problem, resolve, retry, type Actor } from "./engine.js";
 import { WORKFLOWS } from "./office.js";
 import { levelExists, orgRoutes } from "./org.js";
+import { WORKER_ONLINE_SECONDS } from "./runtime.js";
+import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
 
 const COOKIE = "office_session";
 const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
 const id = z.coerce.number().int().positive();
+const MONEY_KIND_SET = ["post_entry", "payment"];
+const moneyStatuses = ["approved", "running", "done"];
+
+interface MoneyMovement {
+  id: number; direction: "in" | "out"; kind: string; status: string; amount: number;
+  reference: string; counterparty: string; agent: string; case_id: number; at: string;
+}
+
+async function moneyFlow(db: Db, where: string, args: unknown[]) {
+  const found = await rows<{
+    id: number; case_id: number; agent: string; kind: string; status: string; payload: string; updated_at: string;
+  }>(db, `SELECT a.id,a.case_id,a.agent,a.kind,a.status,a.payload,a.updated_at
+    FROM actions a JOIN cases k ON k.id=a.case_id
+    WHERE a.kind IN (${marks(MONEY_KIND_SET)}) AND ${where}
+    ORDER BY a.updated_at DESC, a.id DESC`, [...MONEY_KIND_SET, ...args]);
+  const amountOf = (payload: string) => {
+    const p = json<{ amount?: unknown }>(payload);
+    return typeof p.amount === "number" && Number.isFinite(p.amount) ? p.amount : null;
+  };
+  let inflow = 0, outflow = 0, inflowCount = 0, outflowCount = 0;
+  let pendingIn = 0, pendingOut = 0, problemsAmount = 0;
+  const movements: MoneyMovement[] = [];
+  for (const a of found) {
+    const amount = amountOf(a.payload);
+    if (amount == null) continue;
+    const direction: "in" | "out" = a.kind === "payment" ? "out" : "in";
+    const committed = moneyStatuses.includes(a.status);
+    if (committed) {
+      if (direction === "in") { inflow += amount; inflowCount++; } else { outflow += amount; outflowCount++; }
+    } else if (a.status === "pending") {
+      if (direction === "in") pendingIn += amount; else pendingOut += amount;
+    } else if (["blocked", "failed", "unknown"].includes(a.status)) {
+      problemsAmount += amount;
+    }
+    if (movements.length < 25) {
+      const p = json<{ vendor?: string; invoice_no?: string; to?: string; subject?: string }>(a.payload);
+      movements.push({
+        id: a.id, direction, kind: a.kind, status: a.status, amount,
+        reference: p.invoice_no ?? p.subject ?? `Action ${a.id}`,
+        counterparty: p.vendor ?? p.to ?? "—",
+        agent: a.agent, case_id: a.case_id, at: a.updated_at,
+      });
+    }
+  }
+  const [po] = await rows<{ count: number; total: number | null }>(db,
+    "SELECT COUNT(*) count, SUM(amount) total FROM purchase_orders");
+  const days: { date: string; inflow: number; outflow: number }[] = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+    days.push({ date: d.toISOString().slice(0, 10), inflow: 0, outflow: 0 });
+  }
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  for (const a of found) {
+    if (!moneyStatuses.includes(a.status)) continue;
+    const amount = amountOf(a.payload);
+    if (amount == null) continue;
+    const bucket = byDate.get(String(a.updated_at).slice(0, 10));
+    if (!bucket) continue;
+    if (a.kind === "payment") bucket.outflow += amount; else bucket.inflow += amount;
+  }
+  return {
+    inflow, outflow, netFlow: inflow - outflow, inflowCount, outflowCount,
+    pendingIn, pendingOut, pendingTotal: pendingIn + pendingOut, problemsAmount,
+    openPoAmount: Number(po?.total ?? 0), openPoCount: Number(po?.count ?? 0),
+    trend: days, movements,
+  };
+}
 
 export function createApp(db: Db, config: Config) {
   const app = express();
@@ -22,9 +93,39 @@ export function createApp(db: Db, config: Config) {
   app.set("trust proxy", config.TRUST_PROXY); // number of reverse proxies in front
   const secure = config.APP_ORIGIN.startsWith("https:");
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: secure ? [] : null } }, hsts: secure }));
-  app.use(express.json({ limit: "100kb" }));
+  app.use(express.json({ limit: "100kb", verify: (req, _res, buffer) => {
+    (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+  } }));
 
   app.get("/health", async (_req, res) => { await rows(db, "SELECT 1"); res.json({ ok: true }); });
+
+  // WhatsApp Cloud API webhook: Meta calls these without an office session.
+  app.get("/api/webhooks/whatsapp", (req, res) => {
+    const mode = String(req.query["hub.mode"] ?? "");
+    const token = String(req.query["hub.verify_token"] ?? "");
+    const challenge = String(req.query["hub.challenge"] ?? "");
+    if (mode === "subscribe" && config.WHATSAPP_VERIFY_TOKEN && token === config.WHATSAPP_VERIFY_TOKEN) {
+      res.type("text/plain").send(challenge);
+      return;
+    }
+    res.status(403).json({ error: "WhatsApp verification failed" });
+  });
+  app.post("/api/webhooks/whatsapp", async (req, res) => {
+    const raw = (req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.alloc(0);
+    if (config.WHATSAPP_APP_SECRET) {
+      if (!verifyWhatsAppSignature(raw, req.headers["x-hub-signature-256"], config.WHATSAPP_APP_SECRET))
+        throw new Problem("invalid WhatsApp signature", 401);
+    } else if (config.NODE_ENV === "production") {
+      throw new Problem("WhatsApp webhook secret is not configured", 503);
+    }
+    const messages = parseWhatsAppWebhook(req.body);
+    let accepted = 0;
+    for (const message of messages) {
+      const caseId = await ingestWhatsAppMessage(db, message, { floor: config.WHATSAPP_FLOOR, actor: "whatsapp" });
+      if (caseId) accepted++;
+    }
+    res.json({ ok: true, received: messages.length, accepted });
+  });
 
   // CSRF: browsers cannot set this header cross-site, and the Origin must match when present.
   app.use("/api", (req, _res, next) => {
@@ -78,12 +179,98 @@ export function createApp(db: Db, config: Config) {
     res.json(Object.entries(WORKFLOWS).map(([key, w]) => ({ key, title: w.title, fields: w.fields })));
   });
 
+  app.get("/api/reports", async (_req, res) => {
+    const u = me(res);
+    const [where, args] = scope(u);
+    const count = (value: unknown) => Number(value ?? 0);
+    const rate = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 0);
+    const [caseSummary] = await rows<{ total: number; queued: number; running: number; done: number; failed: number; avg_seconds: number | null }>(db,
+      `SELECT COUNT(*) total, SUM(k.status='queued') queued, SUM(k.status='running') running,
+        SUM(k.status='done') done, SUM(k.status='failed') failed,
+        AVG(CASE WHEN k.status='done' THEN MAX(0, (julianday(k.updated_at) - julianday(k.created_at)) * 86400) END) avg_seconds
+       FROM cases k WHERE ${where}`, args);
+    const [actionSummary] = await rows<{ total: number; done: number; pending: number; problems: number }>(db,
+      `SELECT COUNT(*) total, SUM(a.status='done') done, SUM(a.status='pending') pending,
+        SUM(a.status IN ('blocked','failed','unknown')) problems
+       FROM actions a JOIN cases k ON k.id=a.case_id WHERE ${where}`, args);
+    const agentConds: string[] = [];
+    const agentArgs: unknown[] = [];
+    if (u.role !== "admin") {
+      if (u.floor !== "*") { agentConds.push("level IN ('*',?)"); agentArgs.push(u.floor); }
+      if (u.department !== "*") { agentConds.push("department=?"); agentArgs.push(u.department); }
+    }
+    const agentWhereSql = agentConds.length ? agentConds.join(" AND ") : "1=1";
+    const [agentSummary] = await rows<{ total: number; active: number }>(db,
+      `SELECT COUNT(*) total, SUM(active=1) active FROM agents WHERE ${agentWhereSql}`, agentArgs);
+    const [byDepartment, byWorkflow, byLocation, byAgent] = await Promise.all([
+      rows<{ department: string; total: number; done: number; failed: number; open: number }>(db,
+        `SELECT k.department, COUNT(*) total, SUM(k.status='done') done, SUM(k.status='failed') failed,
+          SUM(k.status IN ('queued','running')) open
+         FROM cases k WHERE ${where} GROUP BY k.department ORDER BY total DESC`, args),
+      rows<{ workflow: string; total: number; done: number; failed: number; open: number }>(db,
+        `SELECT k.workflow, COUNT(*) total, SUM(k.status='done') done, SUM(k.status='failed') failed,
+          SUM(k.status IN ('queued','running')) open
+         FROM cases k WHERE ${where} GROUP BY k.workflow ORDER BY total DESC`, args),
+      rows<{ floor: string; name: string; total: number; done: number; failed: number; open: number }>(db,
+        `SELECT k.floor, COALESCE(l.name, CASE WHEN k.floor='*' THEN 'All locations' ELSE k.floor END) name,
+          COUNT(*) total, SUM(k.status='done') done, SUM(k.status='failed') failed,
+          SUM(k.status IN ('queued','running')) open
+         FROM cases k LEFT JOIN levels l ON l.code=k.floor WHERE ${where} GROUP BY k.floor, l.name ORDER BY total DESC`, args),
+      rows<{ agent: string; actions: number; done: number; pending: number; problems: number }>(db,
+        `SELECT a.agent, COUNT(*) actions, SUM(a.status='done') done, SUM(a.status='pending') pending,
+          SUM(a.status IN ('blocked','failed','unknown')) problems
+         FROM actions a JOIN cases k ON k.id=a.case_id WHERE ${where}
+         GROUP BY a.agent ORDER BY actions DESC, a.agent`, args),
+    ]);
+    const total = count(caseSummary?.total), done = count(caseSummary?.done);
+    res.json({
+      kpis: {
+        totalCases: total,
+        queuedCases: count(caseSummary?.queued),
+        runningCases: count(caseSummary?.running),
+        doneCases: done,
+        failedCases: count(caseSummary?.failed),
+        completionRate: rate(done, total),
+        avgResolutionSeconds: caseSummary?.avg_seconds == null ? null : Math.round(Number(caseSummary.avg_seconds)),
+        waitingApproval: count(actionSummary?.pending),
+        problems: count(actionSummary?.problems),
+        totalActions: count(actionSummary?.total),
+        doneActions: count(actionSummary?.done),
+        activeAgents: count(agentSummary?.active),
+        totalAgents: count(agentSummary?.total),
+      },
+      byDepartment: byDepartment.map((r) => ({ ...r, total: count(r.total), done: count(r.done), failed: count(r.failed), open: count(r.open), completionRate: rate(count(r.done), count(r.total)) })),
+      byWorkflow: byWorkflow.map((r) => ({ ...r, total: count(r.total), done: count(r.done), failed: count(r.failed), open: count(r.open), completionRate: rate(count(r.done), count(r.total)) })),
+      byLocation: byLocation.map((r) => ({ ...r, total: count(r.total), done: count(r.done), failed: count(r.failed), open: count(r.open), completionRate: rate(count(r.done), count(r.total)) })),
+      byAgent: byAgent.map((r) => ({ ...r, actions: count(r.actions), done: count(r.done), pending: count(r.pending), problems: count(r.problems) })),
+    });
+  });
+
+  const canSeeMoney = (u: Actor) => u.role === "admin" || u.department === "finance" || u.department === "*";
+
   app.get("/api/dashboard", async (_req, res) => {
-    const [where, args] = scope(me(res));
-    const [cases, actions] = await Promise.all([
+    const u = me(res);
+    const [where, args] = scope(u);
+    const [cases, actions, departmentProgress, locationProgress, agentProgress] = await Promise.all([
       rows(db, `SELECT k.id,k.workflow,k.floor,k.status,k.updated_at FROM cases k WHERE ${where} ORDER BY k.updated_at DESC LIMIT 20`, args),
       rows(db, `SELECT a.id,a.case_id,a.agent,a.kind,a.status,a.updated_at FROM actions a JOIN cases k ON k.id=a.case_id
         WHERE a.status IN ('running','pending','approved') AND ${where} ORDER BY a.updated_at DESC LIMIT 20`, args),
+      rows<{ department: string; total: number; done: number; active: number; failed: number }>(db,
+        `SELECT k.department, COUNT(*) total, SUM(k.status='done') done, SUM(k.status IN ('queued','running')) active,
+          SUM(k.status='failed') failed
+         FROM cases k WHERE ${where} GROUP BY k.department ORDER BY total DESC`, args),
+      rows<{ floor: string; name: string; total: number; done: number; active: number; failed: number }>(db,
+        `SELECT k.floor, COALESCE(l.name, CASE WHEN k.floor='*' THEN 'All locations' ELSE k.floor END) name,
+          COUNT(*) total, SUM(k.status='done') done, SUM(k.status IN ('queued','running')) active,
+          SUM(k.status='failed') failed
+         FROM cases k LEFT JOIN levels l ON l.code=k.floor WHERE ${where} GROUP BY k.floor, l.name ORDER BY total DESC`, args),
+      rows<{ agent: string; title: string | null; department: string | null; total: number; running: number; pending: number; done: number; problems: number }>(db,
+        `SELECT a.agent, g.title, g.department, COUNT(*) total, SUM(a.status='running') running,
+          SUM(a.status='pending') pending, SUM(a.status='done') done,
+          SUM(a.status IN ('blocked','failed','unknown')) problems
+         FROM actions a JOIN cases k ON k.id=a.case_id LEFT JOIN agents g ON g.id=a.agent
+         WHERE ${where} GROUP BY a.agent, g.title, g.department
+         ORDER BY running DESC, pending DESC, total DESC LIMIT 20`, args),
     ]);
     const [summary] = await rows<{ queued: number; running: number; done: number; failed: number }>(db,
       `SELECT SUM(k.status='queued') queued, SUM(k.status='running') running, SUM(k.status='done') done, SUM(k.status='failed') failed
@@ -91,7 +278,211 @@ export function createApp(db: Db, config: Config) {
     const [waiting] = await rows<{ pending: number; problems: number }>(db,
       `SELECT SUM(a.status='pending') pending, SUM(a.status IN ('blocked','failed','unknown')) problems
        FROM actions a JOIN cases k ON k.id=a.case_id WHERE ${where}`, args);
-    res.json({ pending: Number(waiting?.pending ?? 0), problems: Number(waiting?.problems ?? 0), summary: { queued: Number(summary?.queued ?? 0), running: Number(summary?.running ?? 0), done: Number(summary?.done ?? 0), failed: Number(summary?.failed ?? 0) }, cases, actions });
+    const money = canSeeMoney(u) ? await moneyFlow(db, where, args) : null;
+    res.json({
+      pending: Number(waiting?.pending ?? 0), problems: Number(waiting?.problems ?? 0),
+      summary: { queued: Number(summary?.queued ?? 0), running: Number(summary?.running ?? 0), done: Number(summary?.done ?? 0), failed: Number(summary?.failed ?? 0) },
+      cases, actions,
+      departmentProgress: departmentProgress.map((r) => ({ ...r, total: Number(r.total ?? 0), done: Number(r.done ?? 0), active: Number(r.active ?? 0), failed: Number(r.failed ?? 0) })),
+      locationProgress: locationProgress.map((r) => ({ ...r, total: Number(r.total ?? 0), done: Number(r.done ?? 0), active: Number(r.active ?? 0), failed: Number(r.failed ?? 0) })),
+      agentProgress: agentProgress.map((r) => ({ ...r, total: Number(r.total ?? 0), running: Number(r.running ?? 0), pending: Number(r.pending ?? 0), done: Number(r.done ?? 0), problems: Number(r.problems ?? 0) })),
+      money,
+    });
+  });
+
+  app.get("/api/accounting", async (_req, res) => {
+    const u = me(res);
+    if (!canSeeMoney(u)) throw new Problem("finance only", 403);
+    const [where, args] = scope(u);
+    res.json(await moneyFlow(db, where, args));
+  });
+
+  app.get("/api/runtime", async (_req, res) => {
+    const [where, args] = scope(me(res));
+    const [workerRows, caseRows, actionRows, agentRows, levelRows] = await Promise.all([
+      rows<{ id: string; name: string; host: string; pid: number | null; departments: string; floors: string; status: string;
+        current_agent: string | null; current_task: string | null; current_kind: string | null; current_case_id: number | null;
+        processed: number; started_at: string; last_seen: string; age_seconds: number }>(db,
+        `SELECT id,name,host,pid,departments,floors,status,current_agent,current_task,current_kind,current_case_id,
+           processed,started_at,last_seen,
+           CAST((julianday('now') - julianday(last_seen)) * 86400 AS INTEGER) age_seconds
+         FROM worker_nodes ORDER BY name, id`),
+      rows<{ department: string; floor: string; total: number; queued: number; running: number; done: number; failed: number }>(db,
+        `SELECT k.department, k.floor, COUNT(*) total, SUM(k.status='queued') queued, SUM(k.status='running') running,
+           SUM(k.status='done') done, SUM(k.status='failed') failed
+         FROM cases k WHERE ${where} GROUP BY k.department, k.floor`, args),
+      rows<{ department: string; agent: string; status: string; n: number }>(db,
+        `SELECT k.department, a.agent, a.status, COUNT(*) n
+         FROM actions a JOIN cases k ON k.id=a.case_id WHERE ${where}
+         GROUP BY k.department, a.agent, a.status`, args),
+      rows<{ id: string; title: string; department: string; level: string; active: number }>(db,
+        "SELECT id,title,department,level,active FROM agents ORDER BY department, title"),
+      rows<{ code: string; name: string }>(db, "SELECT code,name FROM levels"),
+    ]);
+    const num = (value: unknown) => Number(value ?? 0);
+    const workers = workerRows.map((w) => {
+      const ageSeconds = Math.max(0, num(w.age_seconds));
+      const online = w.status === "online" && ageSeconds <= WORKER_ONLINE_SECONDS;
+      return {
+        id: w.id, name: w.name, host: w.host, pid: w.pid,
+        departments: w.departments.split(",").map((s) => s.trim()).filter(Boolean),
+        floors: w.floors.split(",").map((s) => s.trim()).filter(Boolean),
+        status: online ? "online" : "offline", online,
+        currentAgent: w.current_agent, currentTask: w.current_task, currentKind: w.current_kind,
+        currentCaseId: w.current_case_id, processed: num(w.processed), startedAt: w.started_at,
+        lastSeen: w.last_seen, ageSeconds,
+      };
+    });
+
+    interface DeptStat { department: string; total: number; queued: number; running: number; done: number; failed: number;
+      pending: number; approved: number; runningActions: number; doneActions: number; problems: number; totalActions: number; completionRate?: number }
+    interface AgentStat { agent: string; title: string | null; department: string; level: string | null; active: boolean;
+      total: number; pending: number; approved: number; running: number; done: number; problems: number }
+    const deptMap = new Map<string, DeptStat>();
+    const getDept = (department: string) => {
+      let d = deptMap.get(department);
+      if (!d) {
+        d = { department, total: 0, queued: 0, running: 0, done: 0, failed: 0,
+          pending: 0, approved: 0, runningActions: 0, doneActions: 0, problems: 0, totalActions: 0 };
+        deptMap.set(department, d);
+      }
+      return d;
+    };
+    const agentInfo = new Map(agentRows.map((a) => [a.id, a]));
+    const agentMap = new Map<string, AgentStat>();
+    const getAgent = (id: string) => {
+      let a = agentMap.get(id);
+      if (!a) {
+        const info = agentInfo.get(id);
+        a = { agent: id, title: info?.title ?? null, department: info?.department ?? "—", level: info?.level ?? null,
+          active: info ? Boolean(info.active) : true, total: 0, pending: 0, approved: 0, running: 0, done: 0, problems: 0 };
+        agentMap.set(id, a);
+      }
+      return a;
+    };
+    const caseTotals = { total: 0, queued: 0, running: 0, done: 0, failed: 0 };
+    const floorMap = new Map<string, { floor: string; name: string; total: number; queued: number; running: number; done: number; failed: number }>();
+    const levelNames = new Map(levelRows.map((l) => [l.code, l.name]));
+    for (const row of caseRows) {
+      const total = num(row.total), queued = num(row.queued), running = num(row.running), done = num(row.done), failed = num(row.failed);
+      caseTotals.total += total; caseTotals.queued += queued; caseTotals.running += running; caseTotals.done += done; caseTotals.failed += failed;
+      const d = getDept(row.department);
+      d.total += total; d.queued += queued; d.running += running; d.done += done; d.failed += failed;
+      let f = floorMap.get(row.floor);
+      if (!f) {
+        f = { floor: row.floor, name: row.floor === "*" ? "All locations" : levelNames.get(row.floor) ?? row.floor,
+          total: 0, queued: 0, running: 0, done: 0, failed: 0 };
+        floorMap.set(row.floor, f);
+      }
+      f.total += total; f.queued += queued; f.running += running; f.done += done; f.failed += failed;
+    }
+    const actionTotals = { pending: 0, approved: 0, running: 0, done: 0, problems: 0 };
+    for (const row of actionRows) {
+      const count = num(row.n);
+      const d = getDept(row.department);
+      const a = getAgent(row.agent);
+      d.totalActions += count; a.total += count;
+      if (row.status === "pending") { d.pending += count; a.pending += count; actionTotals.pending += count; }
+      else if (row.status === "approved") { d.approved += count; a.approved += count; actionTotals.approved += count; }
+      else if (row.status === "running") { d.runningActions += count; a.running += count; actionTotals.running += count; }
+      else if (row.status === "done") { d.doneActions += count; a.done += count; actionTotals.done += count; }
+      else if (row.status === "blocked" || row.status === "failed" || row.status === "unknown") {
+        d.problems += count; a.problems += count; actionTotals.problems += count;
+      }
+    }
+    const rate = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 0);
+    const runningAgents = new Set(workers.filter((w) => w.online && w.currentAgent).map((w) => w.currentAgent!));
+    res.json({
+      workers,
+      queues: {
+        totalCases: caseTotals.total, queuedCases: caseTotals.queued, runningCases: caseTotals.running,
+        doneCases: caseTotals.done, failedCases: caseTotals.failed,
+        pendingApprovals: actionTotals.pending, approvedActions: actionTotals.approved,
+        runningActions: actionTotals.running, doneActions: actionTotals.done, problems: actionTotals.problems,
+      },
+      byDepartment: [...deptMap.values()].filter((d) => d.total > 0 || d.totalActions > 0)
+        .map((d) => ({ ...d, completionRate: rate(d.done, d.total) }))
+        .sort((a, b) => b.running - a.running || b.queued - a.queued || b.total - a.total || a.department.localeCompare(b.department)),
+      byFloor: [...floorMap.values()].map((f) => ({ ...f, completionRate: rate(f.done, f.total) }))
+        .sort((a, b) => b.running - a.running || b.queued - a.queued || b.total - a.total),
+      agents: [...agentMap.values()].filter((a) => a.total > 0 || runningAgents.has(a.agent))
+        .sort((a, b) => b.running - a.running || b.pending - a.pending || b.approved - a.approved || b.total - a.total || a.agent.localeCompare(b.agent)),
+      server: { node: process.version, platform: process.platform, pid: process.pid, uptimeSeconds: Math.round(process.uptime()) },
+    });
+  });
+
+  app.get("/api/whatsapp", async (_req, res) => {
+    const [where, args] = scope(me(res));
+    const [messages, actions, caseSummary, actionSummary] = await Promise.all([
+      rows<{ message_id: string; from_phone: string; sender_name: string; body: string; case_id: number | null;
+        received_at: string; case_status: string | null; floor: string | null }>(db,
+        `SELECT w.message_id,w.from_phone,w.sender_name,w.body,w.case_id,w.received_at,k.status case_status,k.floor
+         FROM whatsapp_messages w JOIN cases k ON k.id=w.case_id WHERE ${where}
+         ORDER BY w.received_at DESC, w.message_id DESC LIMIT 100`, args),
+      rows<{ id: number; case_id: number; agent: string; kind: string; status: string; note: string | null; payload: string; updated_at: string }>(db,
+        `SELECT a.id,a.case_id,a.agent,a.kind,a.status,a.note,a.payload,a.updated_at
+         FROM actions a JOIN cases k ON k.id=a.case_id WHERE k.workflow='whatsapp_report' AND ${where}
+         ORDER BY a.id DESC LIMIT 50`, args),
+      rows<{ total: number; queued: number | null; running: number | null; done: number | null; failed: number | null }>(db,
+        `SELECT COUNT(*) total, SUM(k.status='queued') queued, SUM(k.status='running') running,
+           SUM(k.status='done') done, SUM(k.status='failed') failed
+         FROM cases k WHERE k.workflow='whatsapp_report' AND ${where}`, args),
+      rows<{ waiting: number | null; problems: number | null; replies: number | null }>(db,
+        `SELECT SUM(a.status='pending') waiting, SUM(a.status IN ('blocked','failed','unknown')) problems,
+           SUM(a.status='done' AND a.kind='send_whatsapp') replies
+         FROM actions a JOIN cases k ON k.id=a.case_id WHERE k.workflow='whatsapp_report' AND ${where}`, args),
+    ]);
+    const n = (value: unknown) => Number(value ?? 0);
+    const cs = caseSummary[0], as = actionSummary[0];
+    const base = config.APP_ORIGIN.replace(/\/+$/, "");
+    res.json({
+      status: {
+        webhookPath: "/api/webhooks/whatsapp",
+        webhookUrl: `${base}/api/webhooks/whatsapp`,
+        verifyTokenConfigured: Boolean(config.WHATSAPP_VERIFY_TOKEN),
+        appSecretConfigured: Boolean(config.WHATSAPP_APP_SECRET),
+        accessTokenConfigured: Boolean(config.WHATSAPP_TOKEN),
+        phoneNumberIdConfigured: Boolean(config.WHATSAPP_PHONE_NUMBER_ID),
+        phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID ?? null,
+        floor: config.WHATSAPP_FLOOR,
+        environment: config.NODE_ENV,
+        replyNeedsApproval: true,
+      },
+      summary: {
+        total: n(cs?.total), queued: n(cs?.queued), running: n(cs?.running), done: n(cs?.done), failed: n(cs?.failed),
+        waitingApproval: n(as?.waiting), problems: n(as?.problems), repliesSent: n(as?.replies),
+      },
+      messages: messages.map((m) => ({
+        messageId: m.message_id, from: m.from_phone, name: m.sender_name, body: m.body,
+        caseId: m.case_id, caseStatus: m.case_status, floor: m.floor, at: m.received_at,
+      })),
+      actions: actions.map((a) => {
+        const payload = json<{ body?: string; to?: string }>(a.payload);
+        return { id: a.id, caseId: a.case_id, agent: a.agent, kind: a.kind, status: a.status, note: a.note,
+          to: payload.to ?? null, preview: (payload.body ?? "").slice(0, 220), at: a.updated_at };
+      }),
+    });
+  });
+
+  app.post("/api/whatsapp/simulate", async (req, res) => {
+    const u = me(res);
+    if (u.role === "staff") throw new Problem("only an admin or approver can simulate a WhatsApp report", 403);
+    const body = z.object({
+      from: z.string().trim().min(5).max(30).regex(/^\+?[0-9][0-9 ()-]{4,29}$/, "enter a phone number"),
+      name: z.string().trim().max(80).default(""),
+      message: z.string().trim().min(1).max(4000),
+      floor: z.string().trim().max(40).optional(),
+    }).parse(req.body);
+    let floor = config.WHATSAPP_FLOOR;
+    if (body.floor) {
+      if (u.floor !== "*" && body.floor !== u.floor) throw new Problem("you can only create reports on your floor", 403);
+      if (!(await levelExists(db, body.floor))) throw new Problem("level not found");
+      floor = body.floor;
+    }
+    const caseId = await ingestWhatsAppMessage(db,
+      { messageId: `sim-${randomUUID()}`, from: body.from, name: body.name, body: body.message },
+      { floor, actor: u.email });
+    res.status(201).json({ ok: true, caseId });
   });
 
   app.post("/api/cases", async (req, res) => {

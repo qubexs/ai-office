@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { api, type Agent, type Department, type Level, type Me, type Project, type Task } from "../api";
 import type { Report } from "../App";
-import { Empty, hue, kindName, Modal, Pill, sentence } from "../ui";
+import { Empty, hue, KIND_NAMES, kindName, Modal, Pill, sentence } from "../ui";
 import { useList } from "../useList";
 
 const STATUS: Record<string, [string, string]> = { planned: ["Planned", "idle"], active: ["Active", "info"], on_hold: ["On hold", "warn"], done: ["Done", "ok"] };
 const EMAIL = ["draft_email", "send_email"];
-const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email"];
+const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp"];
 
 type Props = { me: Me; levels?: Level[]; reload: () => void; levelCode?: string; projectId?: string; report: Report };
 type Dialog = "level" | "rename" | "department" | "project";
 
 export function Building({ me, levels, reload, levelCode, projectId, report }: Props) {
   const [dialog, setDialog] = useState<Dialog>();
+  const [agentFor, setAgentFor] = useState<Department>();
   const [filter, setFilter] = useState<number>();
   const [projects, reloadProjects] = useList<Project>("/projects", report);
   if (!levels || !projects) return <p>Loading…</p>;
@@ -61,7 +62,10 @@ export function Building({ me, levels, reload, levelCode, projectId, report }: P
           <section aria-labelledby="departments">
             <div className="heading">
               <h3 id="departments">Departments</h3>
-              {admin && <button onClick={() => setDialog("department")}>Add department</button>}
+              {admin && <div className="row">
+                {selected && <button onClick={() => setAgentFor(selected)}>Add agent to {selected.name}</button>}
+                <button onClick={() => setDialog("department")}>Add department</button>
+              </div>}
             </div>
             {level.departments.length ? (
               <ul className="departments">
@@ -110,6 +114,7 @@ export function Building({ me, levels, reload, levelCode, projectId, report }: P
         </div>
       )}
 
+      {agentFor && <QuickAgentDialog levels={levels} level={level} department={agentFor} onClose={() => setAgentFor(undefined)} done={refresh} />}
       {dialog === "level" && <LevelDialog onClose={() => setDialog(undefined)} refresh={refresh} />}
       {dialog === "rename" && (
         <Modal title="Rename location" onClose={() => setDialog(undefined)} onSubmit={(f) => api(`/levels/${level.code}`, { name: f.get("name") }).then(refresh)}>
@@ -135,6 +140,34 @@ export function Building({ me, levels, reload, levelCode, projectId, report }: P
         </Modal>
       )}
     </div>
+  );
+}
+
+function QuickAgentDialog({ levels, level, department, onClose, done }: {
+  levels: Level[]; level: Level; department: Department; onClose: () => void; done: () => void;
+}) {
+  return (
+    <Modal title={`Add agent to ${department.name}`} submit="Add agent" onClose={onClose}
+      onSubmit={(f) => api("/agents", {
+        title: f.get("title"), job: f.get("job"), department: department.key,
+        level: f.get("level"), may: f.getAll("may"), sensitive: f.has("sensitive"), active: f.has("active"),
+      }).then(done)}>
+      <label>Name<input name="title" maxLength={60} required autoFocus placeholder="Support agent" /></label>
+      <label>Instructions<textarea name="job" rows={3} maxLength={1000} required /></label>
+      <label>Location<select name="level" defaultValue={level.code}>
+        <option value="*">All locations</option>
+        {levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+      </select></label>
+      <fieldset>
+        <legend>Work this agent may do</legend>
+        {Object.entries(KIND_NAMES).map(([kind, name]) => (
+          <label key={kind} className="check"><input type="checkbox" name="may" value={kind} />{name}</label>
+        ))}
+      </fieldset>
+      <label className="check"><input type="checkbox" name="sensitive" />Handles sensitive data (local model only)</label>
+      <label className="check"><input type="checkbox" name="active" defaultChecked />Switched on</label>
+      <p className="hint">A department can have as many agents as you need. Give each one its own instructions and permissions.</p>
+    </Modal>
   );
 }
 

@@ -1,39 +1,81 @@
+x-env: &env
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  DATABASE_URL: sqlite:///data/ai-office.db
+
 x-app: &app
   build: .
   env_file: .env
-  environment:
-    NODE_ENV: production
-    HOST: 0.0.0.0
-    DATABASE_URL: mysql://office:${DB_PASSWORD:?set DB_PASSWORD in .env}@db:3306/office
+  environment: *env
+  volumes:
+    - office-data:/data
   restart: unless-stopped
 
+x-worker: &worker
+  <<: *app
+  command: ["node", "dist/worker.js"]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
-  db:
-    image: mysql:8.4
-    environment:
-      MYSQL_DATABASE: office
-      MYSQL_USER: office
-      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
-      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
-    volumes: [dbdata:/var/lib/mysql]
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u office -p$$MYSQL_PASSWORD"]
-      interval: 5s
-      retries: 30
-    restart: unless-stopped
   migrate:
     <<: *app
     command: ["node", "dist/cli.js", "migrate"]
     restart: "no"
-    depends_on: { db: { condition: service_healthy } }
+
   web:
     <<: *app
+    environment:
+      <<: *env
+      PORT: 3000
     ports: ["127.0.0.1:3000:3000"]
-    depends_on: { migrate: { condition: service_completed_successfully } }
-  worker:
-    <<: *app
-    command: ["node", "dist/worker.js"]
-    depends_on: { migrate: { condition: service_completed_successfully } }
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # One worker per department. Each claims only its own department's queue.
+  worker-communications:
+    <<: *worker
+    environment:
+      <<: *env
+      WORKER_NAME: worker-communications
+      WORKER_DEPARTMENT: communications
+      WORKER_FLOOR: "${WORKER_FLOOR:-*}"
+
+  worker-finance:
+    <<: *worker
+    environment:
+      <<: *env
+      WORKER_NAME: worker-finance
+      WORKER_DEPARTMENT: finance
+      WORKER_FLOOR: "${WORKER_FLOOR:-*}"
+
+  worker-sales:
+    <<: *worker
+    environment:
+      <<: *env
+      WORKER_NAME: worker-sales
+      WORKER_DEPARTMENT: sales
+      WORKER_FLOOR: "${WORKER_FLOOR:-*}"
+
+  worker-admin:
+    <<: *worker
+    environment:
+      <<: *env
+      WORKER_NAME: worker-admin
+      WORKER_DEPARTMENT: admin
+      WORKER_FLOOR: "${WORKER_FLOOR:-*}"
+
+  # Fallback for custom departments added in the Building page. It also covers a
+  # specialist department for a few seconds if that specialist container goes down.
+  worker-general:
+    <<: *worker
+    environment:
+      <<: *env
+      WORKER_NAME: worker-general
+      WORKER_DEPARTMENT: "*"
+      WORKER_FLOOR: "*"
 
 volumes:
-  dbdata:
+  office-data:

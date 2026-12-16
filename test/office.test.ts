@@ -1,0 +1,142 @@
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { hashPassword } from "../src/auth.js";
+import { loadConfig } from "../src/config.js";
+import { connector } from "../src/connectors.js";
+import { connect, exec, migrate, rows } from "../src/db.js";
+import { workOnce } from "../src/engine.js";
+import { isLocal } from "../src/gateway.js";
+import { AGENTS } from "../src/office.js";
+import { decide, review } from "../src/rules.js";
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url) throw new Error("set TEST_DATABASE_URL to an EMPTY database: the tests delete its tables");
+const config = loadConfig({ NODE_ENV: "test", DATABASE_URL: url });
+const db = connect(url);
+let base = "", server: ReturnType<ReturnType<typeof createApp>["listen"]>;
+const PASSWORD = "correct-horse-battery";
+
+async function client(email: string) {
+  let cookie = "";
+  const call = async (path: string, body?: object, headers: Record<string, string> = { "x-office": "1" }) => {
+    const res = await fetch(base + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
+      headers: { "content-type": "application/json", cookie, ...headers } });
+    cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  await call("/api/login", { email, password: PASSWORD });
+  return call;
+}
+const work = async () => { while (await workOnce(db, config, connector(config))); };
+const invoice = (no: string, total = "100.00") => ({ workflow: "invoice",
+  input: { invoice_text: `Vendor: Acme\nInvoice No: ${no}\nPO: P-1\nTotal: RM ${total}` } });
+
+beforeAll(async () => {
+  await db.run("PRAGMA foreign_keys=OFF");
+  for (const t of ["users", "sessions", "cases", "actions", "agent_levels", "purchase_orders", "posted_invoices", "audit_log", "settings"])
+    await db.run(`DROP TABLE IF EXISTS ${t}`);
+  await db.run("PRAGMA foreign_keys=ON");
+  await migrate(db);
+  const hash = await hashPassword(PASSWORD);
+  for (const [email, role, dept, floor] of [["admin@x.test", "admin", "*", "*"], ["fin@x.test", "approver", "finance", "*"],
+    ["ops@x.test", "approver", "admin", "*"], ["staff@x.test", "staff", "sales", "*"]])
+    await exec(db, "INSERT INTO users(email,password_hash,role,department,floor) VALUES(?,?,?,?,?)", [email, hash, role, dept, floor]);
+  await exec(db, "INSERT INTO purchase_orders VALUES('P-1','Acme',100)");
+  server = createApp(db, config).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => { server.close(); await db.end(); });
+beforeEach(async () => { await db.run("UPDATE settings SET value='0'"); });
+
+describe("rules", () => {
+  it("keeps money with a person at every level", () => {
+    expect(decide(AGENTS.invoices!, "post_entry", "senior", true, 1)).toBe("approve");
+    expect(decide(AGENTS.invoices!, "send_email", "senior")).toBe("deny");
+  });
+  it("blocks two recipients and account numbers", () => {
+    expect(review("draft_email", { to: "a@b.co, c@d.co", body: "hi" })).toHaveLength(1);
+    expect(review("send_email", { to: "a@b.co", body: "pay 1234 5678 9012" })).toHaveLength(1);
+  });
+  it("knows which addresses are local", () => {
+    expect(isLocal("http://127.0.0.1:11434/v1")).toBe(true);
+    expect(isLocal("https://api.example.com/v1")).toBe(false);
+    expect(isLocal("http://10.example.com/v1")).toBe(false);
+  });
+});
+
+describe("office", () => {
+  it("requires sign-in and the CSRF header", async () => {
+    expect((await fetch(`${base}/api/me`)).status).toBe(401);
+    const admin = await client("admin@x.test");
+    expect((await admin("/api/stop", { stopped: true }, {})).status).toBe(403);
+  });
+
+  it("needs a second finance person, then posts once", async () => {
+    const admin = await client("admin@x.test"), fin = await client("fin@x.test");
+    await admin("/api/cases", invoice("I-1"));
+    await work();
+    const [action] = (await fin("/api/actions")).body;
+    expect((await admin(`/api/actions/${action.id}/approve`, {})).status).toBe(403);
+    expect((await fin(`/api/actions/${action.id}/approve`, {})).status).toBe(200);
+    expect((await fin(`/api/actions/${action.id}/approve`, {})).status).toBe(409);
+    await work();
+    const [row] = await rows<{ status: string }>(db, "SELECT status FROM actions WHERE id=?", [action.id]);
+    expect(row!.status).toBe("done");
+
+    await admin("/api/cases", invoice("I-1"));
+    await work();
+    expect((await fin("/api/actions?view=problems")).body.at(-1).note).toContain("already posted");
+  });
+
+  it("blocks a wrong amount", async () => {
+    const admin = await client("admin@x.test");
+    const { body } = await admin("/api/cases", invoice("I-2", "900.00"));
+    await work();
+    const [row] = await rows<{ status: string }>(db, "SELECT status FROM actions WHERE case_id=?", [body.id]);
+    expect(row!.status).toBe("blocked");
+  });
+
+  it("hides other departments and other people's cases", async () => {
+    const admin = await client("admin@x.test"), ops = await client("ops@x.test"), staff = await client("staff@x.test");
+    const { body } = await admin("/api/cases", invoice("I-3"));
+    await work();
+    expect((await ops(`/api/cases/${body.id}/log`)).status).toBe(404);
+    expect((await staff("/api/actions")).body).toEqual([]);
+    const [a] = await rows<{ id: number }>(db, "SELECT id FROM actions WHERE case_id=?", [body.id]);
+    expect((await ops(`/api/actions/${a!.id}/approve`, {})).status).toBe(404);
+  });
+
+  it("hands a closed deal to admin and finance, and resets the streak on edits", async () => {
+    const admin = await client("admin@x.test"), ops = await client("ops@x.test");
+    await admin("/api/cases", { workflow: "deal_closed", input: { client: "Acme", email: "a@example.com", scope: "books", due: "2027-01-15" } });
+    await work();
+    const made = await rows<{ workflow: string }>(db, "SELECT workflow FROM cases WHERE workflow IN ('onboarding','billing')");
+    expect(made.map((m) => m.workflow).sort()).toEqual(["billing", "onboarding"]);
+    const send = (await ops("/api/actions")).body.find((a: any) => a.kind === "send_email");
+    expect((await ops(`/api/actions/${send.id}/approve`, { body: "Edited welcome." })).status).toBe(200);
+    const [level] = await rows<{ streak: number }>(db, "SELECT streak FROM agent_levels WHERE agent='intake' AND kind='send_email'");
+    expect(level!.streak).toBe(0);
+  });
+
+  it("retries a failed action once a person asks", async () => {
+    const admin = await client("admin@x.test");
+    const [a] = await rows<{ id: number }>(db, "SELECT id FROM actions WHERE status='done' LIMIT 1");
+    expect((await admin(`/api/actions/${a!.id}/retry`, {})).status).toBe(409);
+    await exec(db, "UPDATE actions SET status='failed' WHERE id=?", [a!.id]);
+    expect((await admin(`/api/actions/${a!.id}/retry`, {})).status).toBe(200);
+    await work();
+    const [row] = await rows<{ status: string }>(db, "SELECT status FROM actions WHERE id=?", [a!.id]);
+    expect(row!.status).toBe("done");
+  });
+
+  it("does nothing while stopped", async () => {
+    const admin = await client("admin@x.test");
+    await admin("/api/stop", { stopped: true });
+    const { body } = await admin("/api/cases", invoice("I-4"));
+    await work();
+    const [row] = await rows<{ status: string }>(db, "SELECT status FROM cases WHERE id=?", [body.id]);
+    expect(row!.status).toBe("queued");
+  });
+});

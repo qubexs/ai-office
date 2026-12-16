@@ -45,11 +45,22 @@ async function outlookDraft(c: Config, p: Payload) {
  * Email drafts go to Gmail or Outlook. Everything else is POSTed to WEBHOOK_URL (your ERP, CRM, n8n),
  * signed with HMAC and carrying an idempotency key. With no webhook it is only recorded.
  */
+async function whatsappSend(c: Config, p: Payload) {
+  if (!c.WHATSAPP_TOKEN || !c.WHATSAPP_PHONE_NUMBER_ID) return "recorded only (WhatsApp not configured)";
+  const to = (p.to ?? "").replace(/[^\d]/g, "");
+  const res = await call(`https://graph.facebook.com/v20.0/${c.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    method: "POST", headers: { authorization: `Bearer ${c.WHATSAPP_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: p.body ?? "" } }),
+  });
+  return `whatsapp message ${res.messages?.[0]?.id ?? "sent"}`;
+}
+
 export function connector(config: Config): Connector {
   return {
     async execute(actionId, kind, payload) {
       if (kind === "draft_email" && config.MAIL_PROVIDER === "gmail") return gmailDraft(config, payload);
       if (kind === "draft_email" && config.MAIL_PROVIDER === "outlook") return outlookDraft(config, payload);
+      if (kind === "send_whatsapp") return whatsappSend(config, payload);
       if (!config.WEBHOOK_URL) return "recorded only (no external system connected)";
       const body = JSON.stringify({ actionId, kind, payload, sentAt: new Date().toISOString() });
       await call(config.WEBHOOK_URL, { method: "POST", body, headers: {

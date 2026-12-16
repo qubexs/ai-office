@@ -21,11 +21,85 @@ export interface Task {
 }
 export interface LogEntry { at: string; actor: string; event: string; detail: unknown }
 export interface PurchaseOrder { po: string; vendor: string; amount: string }
+export interface MoneyMovement {
+  id: number; direction: "in" | "out"; kind: string; status: string; amount: number;
+  reference: string; counterparty: string; agent: string; case_id: number; at: string;
+}
+export interface MoneyFlow {
+  inflow: number; outflow: number; netFlow: number; inflowCount: number; outflowCount: number;
+  pendingIn: number; pendingOut: number; pendingTotal: number; problemsAmount: number;
+  openPoAmount: number; openPoCount: number;
+  trend: { date: string; inflow: number; outflow: number }[];
+  movements: MoneyMovement[];
+}
+export interface ProgressRow { total: number; done: number; active: number; failed: number }
 export interface DashboardData {
   pending: number; problems: number;
   summary: { queued: number; running: number; done: number; failed: number };
   cases: { id: number; workflow: string; floor: string; status: string; updated_at: string }[];
-  actions: { id: number; case_id: number; agent: string; kind: string; status: string }[];
+  actions: { id: number; case_id: number; agent: string; kind: string; status: string; updated_at: string }[];
+  departmentProgress: (ProgressRow & { department: string })[];
+  locationProgress: (ProgressRow & { floor: string; name: string })[];
+  agentProgress: { agent: string; title: string | null; department: string | null; total: number; running: number; pending: number; done: number; problems: number }[];
+  money: MoneyFlow | null;
+}
+
+export interface ReportRow { total: number; done: number; failed: number; open: number; completionRate: number }
+export interface ReportsData {
+  kpis: {
+    totalCases: number; queuedCases: number; runningCases: number; doneCases: number; failedCases: number;
+    completionRate: number; avgResolutionSeconds: number | null; waitingApproval: number; problems: number;
+    totalActions: number; doneActions: number; activeAgents: number; totalAgents: number;
+  };
+  byDepartment: (ReportRow & { department: string })[];
+  byWorkflow: (ReportRow & { workflow: string })[];
+  byLocation: (ReportRow & { floor: string; name: string })[];
+  byAgent: { agent: string; actions: number; done: number; pending: number; problems: number }[];
+}
+
+export interface WorkerNode {
+  id: string; name: string; host: string; pid: number | null;
+  departments: string[]; floors: string[]; status: "online" | "offline"; online: boolean;
+  currentAgent: string | null; currentTask: string | null; currentKind: string | null; currentCaseId: number | null;
+  processed: number; startedAt: string; lastSeen: string; ageSeconds: number;
+}
+export interface RuntimeData {
+  workers: WorkerNode[];
+  queues: {
+    totalCases: number; queuedCases: number; runningCases: number; doneCases: number; failedCases: number;
+    pendingApprovals: number; approvedActions: number; runningActions: number; doneActions: number; problems: number;
+  };
+  byDepartment: {
+    department: string; total: number; queued: number; running: number; done: number; failed: number;
+    pending: number; approved: number; runningActions: number; doneActions: number; problems: number;
+    totalActions: number; completionRate: number;
+  }[];
+  byFloor: { floor: string; name: string; total: number; queued: number; running: number; done: number; failed: number; completionRate: number }[];
+  agents: {
+    agent: string; title: string | null; department: string; level: string | null; active: boolean;
+    total: number; pending: number; approved: number; running: number; done: number; problems: number;
+  }[];
+  server: { node: string; platform: string; pid: number; uptimeSeconds: number };
+}
+export interface WhatsAppData {
+  status: {
+    webhookPath: string; webhookUrl: string;
+    verifyTokenConfigured: boolean; appSecretConfigured: boolean; accessTokenConfigured: boolean;
+    phoneNumberIdConfigured: boolean; phoneNumberId: string | null;
+    floor: string; environment: string; replyNeedsApproval: boolean;
+  };
+  summary: {
+    total: number; queued: number; running: number; done: number; failed: number;
+    waitingApproval: number; problems: number; repliesSent: number;
+  };
+  messages: {
+    messageId: string; from: string; name: string; body: string;
+    caseId: number | null; caseStatus: string | null; floor: string | null; at: string;
+  }[];
+  actions: {
+    id: number; caseId: number; agent: string; kind: string; status: string; note: string | null;
+    to: string | null; preview: string; at: string;
+  }[];
 }
 
 export class ApiError extends Error {

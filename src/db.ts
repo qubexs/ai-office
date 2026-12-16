@@ -100,6 +100,13 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, title TEXT NOT NULL, job TEXT NOT NULL,
     department TEXT NOT NULL, level TEXT NOT NULL DEFAULT '*', may TEXT NOT NULL,
     sensitive BOOLEAN NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT 1, builtin BOOLEAN NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_messages(message_id TEXT PRIMARY KEY, from_phone TEXT NOT NULL,
+    sender_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, case_id INTEGER, received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS worker_nodes(id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL, pid INTEGER,
+    departments TEXT NOT NULL DEFAULT '*', floors TEXT NOT NULL DEFAULT '*', status TEXT NOT NULL DEFAULT 'online',
+    current_agent TEXT, current_task TEXT, current_kind TEXT, current_case_id INTEGER,
+    processed INTEGER NOT NULL DEFAULT 0, started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 ];
 
 export async function migrate(db: Db): Promise<void> {
@@ -131,7 +138,7 @@ export async function migrate(db: Db): Promise<void> {
     for (const code of used.length ? used.map((u) => u.floor) : ["ground"]) {
       const name = code.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
       await db.run("INSERT INTO levels VALUES(?,?)", [code, name]);
-      for (const [key, name] of [["admin", "Admin"], ["finance", "Finance"], ["sales", "Sales"]])
+      for (const [key, name] of [["admin", "Admin"], ["finance", "Finance"], ["sales", "Sales"], ["communications", "Communications"]])
         await db.run("INSERT INTO departments(level,key,name) VALUES(?,?,?)", [code, key, name]);
     }
   }

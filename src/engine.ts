@@ -4,6 +4,7 @@ import { audit, exec, isStopped, json, rows, tx, type Conn, type Db } from "./db
 import { complete } from "./gateway.js";
 import { MONEY_KINDS, WORKFLOWS, type Agent, type Kind, type Level, type Step, type Workflow } from "./office.js";
 import { decide, review, type Payload, type PurchaseOrder } from "./rules.js";
+import { claimFilter, clearWorkerJob, setWorkerJob, type WorkerScope } from "./runtime.js";
 
 export class Problem extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -80,7 +81,7 @@ async function produce(config: Config, agent: Agent, step: Step, data: Record<st
   return { model, payload };
 }
 
-export async function runCase(db: Db, config: Config, caseId: number) {
+export async function runCase(db: Db, config: Config, caseId: number, workerId?: string) {
   const [row] = await rows<{ workflow: string; department: string; floor: string; input: unknown; created_by: number }>(db, "SELECT * FROM cases WHERE id=?", [caseId]);
   if (!row) return;
   const data = json<Record<string, string>>(row.input);
@@ -92,6 +93,8 @@ export async function runCase(db: Db, config: Config, caseId: number) {
         return;
       }
       if ((await rows(db, "SELECT 1 FROM actions WHERE case_id=? AND step_no=?", [caseId, stepNo])).length) continue;
+      if (workerId) await setWorkerJob(db, workerId, { agent: step.agent, kind: step.kind, case_id: caseId,
+        task: `Step ${stepNo + 1}/${flow.steps.length}: ${step.task}`.slice(0, 240) });
       const agent = await loadAgent(db, step.agent);
       const { payload, model } = await produce(config, agent, step, data);
       const { order, posted } = await facts(db, step.kind, payload);
@@ -198,11 +201,18 @@ export async function demote(db: Db, user: Actor, agent: string, kind: string) {
 }
 
 /** One unit of background work. Returns false when there is nothing to do. */
-export async function workOnce(db: Db, config: Config, connector: Connector): Promise<boolean> {
+export async function workOnce(db: Db, config: Config, connector: Connector, options: { worker?: WorkerScope } = {}): Promise<boolean> {
   if (await isStopped(db)) return false;
+  const worker = options.worker;
   const action = await tx(db, async (c) => {
-    const [a] = await rows<ActionRow>(c, "SELECT * FROM actions WHERE status='approved' ORDER BY id LIMIT 1");
-    if (a) await exec(c, "UPDATE actions SET status='running', updated_at=datetime('now') WHERE id=?", [a.id]);
+    const filter = await claimFilter(c, worker);
+    const [a] = await rows<ActionRow>(c, `SELECT a.*, k.department, k.floor, k.created_by
+      FROM actions a JOIN cases k ON k.id=a.case_id
+      WHERE a.status='approved' AND ${filter.sql} ORDER BY a.id LIMIT 1`, filter.args);
+    if (!a) return undefined;
+    await exec(c, "UPDATE actions SET status='running', updated_at=datetime('now') WHERE id=?", [a.id]);
+    if (worker) await setWorkerJob(c, worker.id, { agent: a.agent, kind: a.kind, case_id: a.case_id,
+      task: `Execute ${a.kind.replaceAll("_", " ")} for case #${a.case_id} (${a.department})` });
     return a;
   });
   if (action) {
@@ -213,17 +223,31 @@ export async function workOnce(db: Db, config: Config, connector: Connector): Pr
       status = "failed";
       note = error instanceof Error ? error.message : String(error);
     }
-    await exec(db, "UPDATE actions SET status=?, note=?, updated_at=datetime('now') WHERE id=?", [status, note, action.id]);
-    await audit(db, action.case_id, "worker", status === "done" ? "executed" : "failed", { actionId: action.id, note });
+    try {
+      await exec(db, "UPDATE actions SET status=?, note=?, updated_at=datetime('now') WHERE id=?", [status, note, action.id]);
+      await audit(db, action.case_id, "worker", status === "done" ? "executed" : "failed", { actionId: action.id, note, worker: worker?.id });
+    } finally {
+      if (worker) await clearWorkerJob(db, worker.id);
+    }
     return true;
   }
   const caseId = await tx(db, async (c) => {
-    const [k] = await rows<{ id: number }>(c, "SELECT id FROM cases WHERE status='queued' ORDER BY id LIMIT 1");
-    if (k) await exec(c, "UPDATE cases SET status='running', updated_at=datetime('now') WHERE id=?", [k.id]);
-    return k?.id;
+    const filter = await claimFilter(c, worker);
+    const [k] = await rows<{ id: number }>(c, `SELECT k.id FROM cases k WHERE k.status='queued' AND ${filter.sql} ORDER BY k.id LIMIT 1`, filter.args);
+    if (!k) return undefined;
+    await exec(c, "UPDATE cases SET status='running', updated_at=datetime('now') WHERE id=?", [k.id]);
+    if (worker) await setWorkerJob(c, worker.id, { case_id: k.id, kind: "workflow", agent: null, task: `Run workflow for case #${k.id}` });
+    return k.id;
   });
-  if (caseId) await runCase(db, config, caseId);
-  return Boolean(caseId);
+  if (caseId) {
+    try {
+      await runCase(db, config, caseId, worker?.id);
+    } finally {
+      if (worker) await clearWorkerJob(db, worker.id);
+    }
+    return true;
+  }
+  return false;
 }
 
 /** After a crash: cases are safe to rerun. Actions may already have reached the outside world, so a person checks. */

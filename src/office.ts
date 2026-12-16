@@ -26,9 +26,9 @@ export const AGENTS: Record<string, Agent> = {
 };
 
 export const KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm",
-  "send_email", "post_entry", "payment", "bank_change", "delete"];
+  "send_email", "send_whatsapp", "post_entry", "payment", "bank_change", "delete"];
 /** Work that can be given to an agent from a project. Money and delete work needs the structured workflows. */
-export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email"];
+export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp"];
 export const EMAIL_KINDS: Kind[] = ["draft_email", "send_email"];
 export const MONEY_KINDS: Kind[] = ["post_entry", "payment", "bank_change"];
 
@@ -65,4 +65,8 @@ export const WORKFLOWS: Record<string, Workflow> = {
     s("sales", "draft_email", "Draft a proposal cover note with no prices", ["client", "scope"], { to: "email", subject: "Proposal for {client}" }),
   ] },
   deal_closed: { title: "Deal closed", department: "sales", fields: ["client", "email", "scope", "due"], steps: [], then: ["onboarding", "billing"] },
+  whatsapp_report: { title: "Handle a WhatsApp report", department: "communications", fields: ["from", "name", "message"], steps: [
+    s("whatsapp_intake", "draft_document", "Summarise the WhatsApp report and classify what it is about", ["from", "name", "message"]),
+    s("social_reply", "send_whatsapp", "Draft a short acknowledgment with the next step for the sender", ["name", "message"], { to: "from", subject: "WhatsApp reply" }),
+  ] },
 };
