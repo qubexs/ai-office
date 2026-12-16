@@ -34,7 +34,7 @@ Docker Compose runs:
 |---|---|
 | `migrate` | Runs schema migrations once, then exits. |
 | `web` | Serves the web app and API on `127.0.0.1:3000`. Put an HTTPS reverse proxy in front for production. |
-| `worker-communications` | Claims cases/actions for the `communications` department (WhatsApp, social). |
+| `worker-communications` | Claims cases/actions for the `communications` department (WhatsApp, Telegram, Threads and social). |
 | `worker-finance` | Claims `finance` department work. |
 | `worker-sales` | Claims `sales` department work. |
 | `worker-admin` | Claims `admin` department work. |
@@ -47,11 +47,77 @@ The Runtime & nodes page shows every worker node, its heartbeat, current agent/t
 queue/agent progress by department and location. To add another dedicated department worker, copy a worker
 service in `docker-compose.yml` and change `WORKER_NAME` / `WORKER_DEPARTMENT`.
 
-## Users
+## Users and hiring agents
 
 Roles: `admin`, `approver`, `staff`. Departments: any key created in the Building/Agents pages, or `*` for all.
 Running the `user` command again resets that password and signs that user out.
 Finance work needs a second person: whoever opened the case cannot approve it.
+
+Open **Agents -> Hire agent** to give an agent its own unique id, purpose, instructions and skills. Ready-made
+roles fill everything in for you:
+
+| Ready-made role | Default purpose and skills |
+|---|---|
+| Telegram media relationship | Watch Telegram channels/groups, build media contacts and send approved updates (`draft_document`, `send_telegram`, `create_task`). |
+| Threads media relationship | Engage media accounts on Threads and publish approved posts (`draft_document`, `post_threads`, `create_task`). |
+| Social channel publisher | Publish approved posts to any channel added in Settings (`draft_document`, `send_social`, `create_task`). |
+| WhatsApp intake | Classify incoming client reports and prepare replies (`draft_document`, `send_whatsapp`). |
+| Social replies | Draft safe replies for approved channels (`draft_document`, `send_whatsapp`). |
+| Supplier invoices | Read an invoice exactly as written; a second person must approve (`post_entry`). |
+
+Hire as many agents as you need, even two with the same department but different purposes and skills (for
+example one Telegram agent and one Threads agent). Custom agents can use any combination of skills. Money and
+delete work is always approved by a person.
+
+## Sign-in: password, QR, SSO and OAuth
+
+All methods use the same office account and the same 8-hour session cookie.
+
+- **Password:** the email and password created with `npm run user`.
+- **QR sign-in:** choose **QR code** on the login page. Scan it with your phone camera; the phone opens an
+  approval page. If that phone is already signed in, tap **Approve sign-in**. The browser that showed the code
+  signs in once, the code expires after 2 minutes and cannot be reused.
+- **Google / Microsoft:** set `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` or `MS_TENANT_ID` + `MS_CLIENT_ID` +
+  `MS_CLIENT_SECRET`. Add `${APP_ORIGIN}/api/auth/oauth/google/callback` (or `/microsoft/callback`) to the
+  provider's allowed redirect URLs. The email must match an active office user unless SSO auto-create is on.
+- **Any OpenID Connect provider** (Keycloak, Authentik, Okta, ...): set `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_CLIENT_SECRET` and optionally `OIDC_LABEL`. Add `${APP_ORIGIN}/api/auth/oauth/oidc/callback`.
+- `SSO_AUTO_CREATE=yes` creates a `staff` user on first SSO sign-in (`SSO_DEFAULT_DEPARTMENT`,
+  `SSO_DEFAULT_FLOOR`). Keep `no` to allow only accounts you create. `OAUTH_ALLOWED_DOMAINS=company.com` limits
+  which email domains may sign in.
+
+`GET /api/auth/providers` lists the methods that are configured, so the login page only shows working options.
+
+## Telegram and Threads
+
+- **Telegram:** create a bot with @BotFather and set `TELEGRAM_BOT_TOKEN`. A Telegram task needs a chat id or
+  `@channel` as the recipient. Approved `send_telegram` actions call the Bot API; without a token they are recorded.
+- **Threads:** create a Meta app with Threads API access, then set `THREADS_ACCESS_TOKEN` and `THREADS_USER_ID`.
+  Approved `post_threads` actions create and publish a text post; without credentials they are recorded.
+- Incoming Telegram/Threads messages can be sent to your `WEBHOOK_URL` and opened as cases by your integration;
+  the media relationship agents can then draft and send approved replies.
+
+## More social channels (Settings)
+
+Any platform can be added later without a code change. Open **Settings -> Social channels -> Add channel**
+(admins), give the channel a key (for example `linkedin`) and a name, then point it at an endpoint that accepts a
+JSON POST:
+
+    { "text": "...", "channel": "linkedin", "subject": "..." }
+
+If the platform needs a token, save it as the channel's bearer token. The skill is **Publish to a social channel**
+(`send_social`), and the task recipient is the channel key. Presets prefill X, LinkedIn, Instagram, Facebook,
+TikTok and a company blog; use the platform API directly or your own automation gateway (n8n, Make, a small
+service) when the platform needs media uploads or multi-step publishing. Channel tokens stay in SQLite and are
+never sent to the browser. **Test** sends one request marked `test: true`, which your endpoint should ignore.
+Without an endpoint the action is recorded only, so nothing is published by accident.
+
+## AI usage, tokens and cost
+
+Open **AI usage & cost** (admins) for calls, input/output tokens, cost and a daily chart, grouped by model,
+provider host and agent, with the newest calls listed. Every model call records usage automatically; the built-in
+fake model estimates tokens so the page works before live keys are added. Add your provider's price per 1 million
+tokens in **Settings -> Model prices** (USD). A model without a price shows cost 0 until you add it.
 
 ## WhatsApp Cloud API
 
@@ -81,16 +147,23 @@ For local testing, admins/approvers can use the Simulate incoming report form (o
   app and a refresh token. Microsoft refresh tokens expire, so plan to renew them.
 - **Everything else** (accounting, CRM, calendar, sending): a POST to `WEBHOOK_URL` with `idempotency-key` and
   `x-signature` (hex HMAC-SHA256 of the raw body). Your receiver must check both. `send_email` goes to the
-  webhook; nothing sends mail directly. `send_whatsapp` goes to WhatsApp Cloud API when configured, otherwise
-  it is recorded.
-- **Agents and workflows:** edit `src/office.ts`, or manage departments/agents in the Building and Agents pages.
+  webhook; nothing sends mail directly. `send_whatsapp`, `send_telegram` and `post_threads` call their APIs when
+  configured, otherwise they are recorded. `send_social` posts to the channel endpoint saved in Settings.
+- **Social platforms:** add any platform in Settings without code changes. Tokens are stored in SQLite and only
+  shown as a masked hint to admins.
+- **AI usage:** every model call writes its tokens and cost to `ai_usage`; prices are editable in Settings.
+- **Agents, purposes and skills:** hire agents in the Agents page (or edit `src/office.ts` for new built-in roles
+  and workflows).
 
 ## Before go-live
 
 - [ ] Put an HTTPS reverse proxy (Caddy, nginx) in front. The app listens on localhost only.
 - [ ] Back up the SQLite database file (and its `-wal`/`-shm` files) daily and test a restore.
 - [ ] Set strong `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_TOKEN` and keep `.env` private.
-- [ ] Test WhatsApp, mail, webhook and models with real accounts.
+- [ ] Set up at least one sign-in method besides passwords: QR needs no setup; SSO needs provider credentials
+      and the exact callback URL. Test it before go-live.
+- [ ] Test Telegram, Threads, WhatsApp, mail, webhook, social channels and models with real accounts.
+- [ ] Add model prices in Settings so AI usage shows real cost, and check the tokens/cost page weekly.
 - [ ] Run a trial period in parallel with the manual process.
 - [ ] Watch the Problems, Runtime & nodes and WhatsApp pages and the worker logs.
 
@@ -102,5 +175,5 @@ Use an empty SQLite database: the tests delete its tables.
 
 ## Not included
 
-Reading your inbox, file attachments or OCR for scanned invoices, single sign-on, two-factor sign-in,
-and a user management screen.
+Reading your inbox, file attachments or OCR for scanned invoices, two-factor sign-in,
+platform-specific publishing for every social network, and a user management screen.

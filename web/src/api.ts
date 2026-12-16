@@ -6,7 +6,7 @@ export interface Action {
 }
 export interface Case { id: number; workflow: string; floor: string; department: string; status: string; error: string | null; created_at: string }
 export interface Agent {
-  id: string; title: string; job: string; department: string; level: string; may: string[];
+  id: string; title: string; job: string; purpose: string; department: string; level: string; may: string[];
   sensitive: boolean; active: boolean; builtin: boolean; trust: Record<string, { level: string; streak: number }>;
 }
 export interface Department { id: number; level: string; key: string; name: string; projects: number; open: number; agents: number }
@@ -108,6 +108,68 @@ export interface WhatsAppData {
   actions: {
     id: number; caseId: number; agent: string; kind: string; status: string; note: string | null;
     to: string | null; preview: string; at: string;
+  }[];
+}
+
+export interface HireTemplate {
+  key: string; label: string; title: string; purpose: string; job: string;
+  department: string; level: string; may: string[]; sensitive?: boolean;
+}
+export interface AuthProviders {
+  password: boolean; qr: boolean;
+  oauth: { id: string; label: string; kind: "oauth" | "oidc" }[];
+  ssoAutoCreate: boolean;
+}
+
+export interface SocialChannel {
+  id: number; key: string; label: string; active: boolean; tokenSet: boolean;
+}
+export interface AdminChannel extends SocialChannel {
+  endpoint: string; tokenHint: string; createdAt: string;
+}
+export interface ModelPrice {
+  model: string; input: number; output: number; currency: string; updatedAt?: string;
+}
+export interface SettingsData {
+  app: { environment: string; origin: string; database: string };
+  ai: {
+    mode: "fake" | "live";
+    currency: string;
+    cloud: { configured: boolean; host: string | null; model: string | null; keySet: boolean };
+    local: { configured: boolean; host: string | null; model: string | null; keySet: boolean; allowedHosts: string };
+    usage: { firstAt: string | null; lastAt: string | null; calls: number };
+  };
+  prices: ModelPrice[];
+  channels: AdminChannel[];
+  integrations: {
+    whatsapp: { configured: boolean; verifyTokenSet: boolean; appSecretSet: boolean; phoneNumberId: string | null; floor: string };
+    telegram: { configured: boolean; botTokenSet: boolean };
+    threads: { configured: boolean; accessTokenSet: boolean; userId: string | null };
+    mail: { provider: string; gmailReady: boolean; outlookReady: boolean };
+    webhook: { configured: boolean; host: string | null; secretSet: boolean };
+  };
+  signIn: {
+    oauth: { id: string; label: string; kind: "oauth" | "oidc" }[];
+    autoCreate: boolean;
+    allowedDomains: string[];
+    callbacks: string[];
+  };
+}
+
+export interface UsageRow { calls: number; input: number; output: number; total: number; cost: number }
+export interface AiUsageData {
+  days: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  allCalls: number;
+  totals: UsageRow;
+  byDay: (UsageRow & { day: string })[];
+  byModel: (UsageRow & { model: string; currency: string })[];
+  byProvider: (UsageRow & { provider: string })[];
+  byAgent: (UsageRow & { agent: string | null; title: string | null; department: string | null })[];
+  recent: {
+    id: number; at: string; provider: string; model: string; agent: string | null; department: string | null;
+    case_id: number | null; input: number; output: number; total: number; cost: number; currency: string;
   }[];
 }
 

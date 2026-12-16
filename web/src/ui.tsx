@@ -8,7 +8,8 @@ export const when = (at: string) => new Date(at.includes("T") ? at : `${at.repla
 export const KIND_NAMES: Record<string, string> = {
   draft_email: "Draft an email", draft_document: "Draft a document", draft_invite: "Draft a meeting invite",
   file_document: "File a document", create_task: "Create a task list", update_crm: "Update the CRM",
-  send_email: "Send an email", send_whatsapp: "Send a WhatsApp message", post_entry: "Post an accounting entry", payment: "Make a payment",
+  send_email: "Send an email", send_whatsapp: "Send a WhatsApp message", send_telegram: "Send a Telegram message",
+  post_threads: "Post to Threads", send_social: "Publish to a social channel", post_entry: "Post an accounting entry", payment: "Make a payment",
   bank_change: "Change bank details", delete: "Delete records",
 };
 export const kindName = (kind: string) => KIND_NAMES[kind] ?? sentence(kind);

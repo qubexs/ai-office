@@ -3,7 +3,7 @@ import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { audit, exec, json, marks, rows, tx, type Conn, type Db } from "./db.js";
 import { demote, loadAgent, openTask, Problem, promote, type Actor } from "./engine.js";
-import { EMAIL_KINDS, KINDS, MONEY_KINDS, TASK_KINDS, type Kind } from "./office.js";
+import { EMAIL_KINDS, HIRE_TEMPLATES, KINDS, MONEY_KINDS, RECIPIENT_KINDS, TASK_KINDS, type Kind } from "./office.js";
 
 const id = z.coerce.number().int().positive();
 const name = z.string().trim().min(1).max(60);
@@ -17,8 +17,10 @@ const project = z.object({
 const task = z.object({
   title: z.string().trim().min(1).max(150), details: z.string().trim().max(5000).default(""),
   agent: z.string().max(60), kind: z.enum(TASK_KINDS as [Kind, ...Kind[]]),
-  recipient: z.union([z.email(), z.literal("")]).default(""),
+  recipient: z.string().trim().max(120).default(""),
 });
+const telegramRecipient = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-?\d{5,20})$/;
+const socialChannel = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
 const sees = (u: Actor, lvl: string, department: string) =>
@@ -180,12 +182,17 @@ export function orgRoutes(db: Db) {
   router.post("/projects/:id/tasks", async (req, res) => {
     const user = me(res);
     const body = task.parse(req.body);
-    if (EMAIL_KINDS.includes(body.kind) && !body.recipient) throw new Problem("an email task needs a recipient address");
+    if (EMAIL_KINDS.includes(body.kind) && !z.email().safeParse(body.recipient).success)
+      throw new Problem("an email task needs a recipient address");
+    if (body.kind === "send_telegram" && !telegramRecipient.test(body.recipient))
+      throw new Problem("a Telegram task needs a chat id or @channel");
+    if (body.kind === "send_social" && !socialChannel.test(body.recipient))
+      throw new Problem("a social task needs one channel key from Settings");
     await tx(db, async (c) => {
       const p = await findProject(c, user, req.params.id);
       await checkAssignment(c, p, body.agent, body.kind);
       await exec(c, "INSERT INTO tasks(project_id,title,details,agent,kind,recipient,created_by) VALUES(?,?,?,?,?,?,?)",
-        [p.id, body.title, body.details, body.agent, body.kind, EMAIL_KINDS.includes(body.kind) ? body.recipient : "", user.id]);
+        [p.id, body.title, body.details, body.agent, body.kind, RECIPIENT_KINDS.includes(body.kind) ? body.recipient : "", user.id]);
     });
     res.status(201).json({ ok: true });
   });
@@ -222,15 +229,21 @@ export function orgRoutes(db: Db) {
   });
 
   // ---- Agents ----
+  router.get("/agent-templates", async (_res, res) => {
+    admin(res);
+    res.json(HIRE_TEMPLATES);
+  });
   const agent = z.object({
-    title: name, job: z.string().trim().min(1).max(1000), department: z.string().max(40), level: level.default("*"),
+    title: name, job: z.string().trim().min(1).max(1000),
+    purpose: z.string().trim().max(300).default(""),
+    department: z.string().max(40), level: level.default("*"),
     may: kinds, sensitive: z.boolean().default(false), active: z.boolean().default(true),
   });
   async function checkPlace(c: Conn, body: z.infer<typeof agent>) {
     if (!(await rows(c, "SELECT 1 FROM departments WHERE key=?", [body.department])).length) throw new Problem("department not found");
     if (body.level !== "*" && !(await levelExists(c, body.level))) throw new Problem("level not found");
   }
-  const values = (b: z.infer<typeof agent>) => [b.title, b.job, b.department, b.level, JSON.stringify(b.may),
+  const values = (b: z.infer<typeof agent>) => [b.title, b.job, b.purpose, b.department, b.level, JSON.stringify(b.may),
     b.sensitive || b.may.some((k) => MONEY_KINDS.includes(k)) ? 1 : 0, b.active ? 1 : 0];
 
   router.get("/agents", async (_req, res) => {
@@ -248,7 +261,7 @@ export function orgRoutes(db: Db) {
       const base = slug(body.title) || "agent";
       let key = base;
       for (let n = 2; (await rows(c, "SELECT 1 FROM agents WHERE id=?", [key])).length; n++) key = `${base}-${n}`;
-      await exec(c, "INSERT INTO agents(id,title,job,department,level,may,sensitive,active) VALUES(?,?,?,?,?,?,?,?)", [key, ...values(body)]);
+      await exec(c, "INSERT INTO agents(id,title,job,purpose,department,level,may,sensitive,active) VALUES(?,?,?,?,?,?,?,?,?)", [key, ...values(body)]);
       await audit(c, null, user.email, "agent_added", { agent: key, ...body });
     });
     res.status(201).json({ ok: true });
@@ -271,7 +284,7 @@ export function orgRoutes(db: Db) {
       // The built-in workflows rely on these agents staying where they are.
       if (old.builtin && (body.department !== old.department || body.level !== old.level))
         throw new Problem("a built-in agent cannot be moved", 409);
-      await exec(c, "UPDATE agents SET title=?, job=?, department=?, level=?, may=?, sensitive=?, active=? WHERE id=?", [...values(body), req.params.id]);
+      await exec(c, "UPDATE agents SET title=?, job=?, purpose=?, department=?, level=?, may=?, sensitive=?, active=? WHERE id=?", [...values(body), req.params.id]);
       // New instructions mean the old track record no longer counts.
       if (old.job !== body.job)
         await exec(c, "UPDATE agent_levels SET level='trainee', streak=0, since=datetime('now') WHERE agent=?", [req.params.id]);

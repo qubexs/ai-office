@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { Config } from "./config.js";
+import { rows, type Conn } from "./db.js";
 import type { Kind } from "./office.js";
 import type { Payload } from "./rules.js";
 
@@ -55,12 +56,63 @@ async function whatsappSend(c: Config, p: Payload) {
   return `whatsapp message ${res.messages?.[0]?.id ?? "sent"}`;
 }
 
-export function connector(config: Config): Connector {
+async function telegramSend(c: Config, p: Payload) {
+  if (!c.TELEGRAM_BOT_TOKEN) return "recorded only (Telegram not configured)";
+  if (!p.to) throw new Error("Telegram recipient is missing");
+  const res = await call(`https://api.telegram.org/bot${c.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: p.to, text: p.body ?? "", disable_web_page_preview: true }),
+  });
+  return `telegram message ${res.result?.message_id ?? "sent"}`;
+}
+
+async function threadsPost(c: Config, p: Payload) {
+  if (!c.THREADS_ACCESS_TOKEN || !c.THREADS_USER_ID) return "recorded only (Threads not configured)";
+  const create = await call(`https://graph.threads.net/v1.0/${c.THREADS_USER_ID}/threads`, {
+    method: "POST",
+    body: new URLSearchParams({ media_type: "TEXT", text: p.body ?? "", access_token: c.THREADS_ACCESS_TOKEN }),
+  });
+  const published = await call(`https://graph.threads.net/v1.0/${c.THREADS_USER_ID}/threads_publish`, {
+    method: "POST", body: new URLSearchParams({ creation_id: create.id, access_token: c.THREADS_ACCESS_TOKEN }),
+  });
+  return `threads post ${published.id ?? create.id ?? "published"}`;
+}
+
+/**
+ * Any additional social platform added in Settings. The channel row holds the POST endpoint and
+ * optional bearer token, so X, LinkedIn, Instagram, TikTok or a company gateway can be added later
+ * without code changes. The task recipient is the channel key.
+ */
+async function socialPost(db: Conn | undefined, p: Payload) {
+  if (!db) return "recorded only (social channels need the app database)";
+  const key = (p.to ?? "").trim();
+  const [channel] = key
+    ? await rows<{ key: string; label: string; endpoint: string; token: string; active: number }>(db,
+      "SELECT key,label,endpoint,token,active FROM social_channels WHERE key=?", [key])
+    : await rows<{ key: string; label: string; endpoint: string; token: string; active: number }>(db,
+      "SELECT key,label,endpoint,token,active FROM social_channels WHERE active=1 ORDER BY id LIMIT 1");
+  if (!channel) return key ? `recorded only (social channel "${key}" is not set up)` : "recorded only (no social channel set up)";
+  if (!channel.active) return `recorded only (social channel "${channel.key}" is switched off)`;
+  if (!channel.endpoint) return `recorded only (social channel "${channel.key}" has no endpoint)`;
+  const res = await call(channel.endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-office-channel": channel.key,
+      ...(channel.token ? { authorization: `Bearer ${channel.token}` } : {}) },
+    body: JSON.stringify({ text: p.body ?? "", channel: channel.key, subject: p.subject ?? null,
+      sentAt: new Date().toISOString() }),
+  });
+  return `${channel.label} posted${res.id ? ` ${res.id}` : ""}`;
+}
+
+export function connector(config: Config, db?: Conn): Connector {
   return {
     async execute(actionId, kind, payload) {
       if (kind === "draft_email" && config.MAIL_PROVIDER === "gmail") return gmailDraft(config, payload);
       if (kind === "draft_email" && config.MAIL_PROVIDER === "outlook") return outlookDraft(config, payload);
       if (kind === "send_whatsapp") return whatsappSend(config, payload);
+      if (kind === "send_telegram") return telegramSend(config, payload);
+      if (kind === "post_threads") return threadsPost(config, payload);
+      if (kind === "send_social") return socialPost(db, payload);
       if (!config.WEBHOOK_URL) return "recorded only (no external system connected)";
       const body = JSON.stringify({ actionId, kind, payload, sentAt: new Date().toISOString() });
       await call(config.WEBHOOK_URL, { method: "POST", body, headers: {

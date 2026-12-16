@@ -3,34 +3,78 @@
 export type Department = string;
 export type Kind =
   | "draft_email" | "draft_document" | "draft_invite" | "file_document" | "create_task" | "update_crm"
-  | "send_email" | "send_whatsapp" | "post_entry" | "payment" | "bank_change" | "delete";
+  | "send_email" | "send_whatsapp" | "send_telegram" | "post_threads" | "send_social"
+  | "post_entry" | "payment" | "bank_change" | "delete";
 export type Level = "trainee" | "junior" | "senior";
 
-export interface Agent { title: string; job: string; department: Department; may: Kind[]; sensitive?: boolean }
+export interface Agent { title: string; job: string; purpose?: string; department: Department; may: Kind[]; sensitive?: boolean }
 
-const agent = (department: Department, title: string, job: string, may: Kind[], sensitive = false): Agent =>
-  ({ department, title, job, may, sensitive });
+const agent = (department: Department, title: string, job: string, may: Kind[], sensitive = false, purpose = ""): Agent =>
+  ({ department, title, job, may, sensitive, purpose });
 
 export const AGENTS: Record<string, Agent> = {
-  lead: agent("admin", "Team lead", "Split projects into tasks.", ["create_task"]),
-  whatsapp_intake: agent("communications", "WhatsApp intake agent", "Classify incoming WhatsApp messages and prepare safe replies.", ["draft_document", "send_whatsapp"]),
-  social_monitor: agent("communications", "Social media monitor", "Monitor social conversations and prepare response tasks.", ["file_document", "create_task"]),
-  social_reply: agent("communications", "Social reply agent", "Prepare approved replies for WhatsApp and social channels.", ["draft_document", "send_whatsapp"]),
-  intake: agent("admin", "Intake agent", "Collect client details.", ["draft_email", "send_email"]),
-  documents: agent("admin", "Documents agent", "Prepare client folders.", ["draft_document", "file_document"]),
-  scheduling: agent("admin", "Scheduling agent", "Propose meetings.", ["draft_invite"]),
-  triage: agent("admin", "Inbox agent", "Sort mail and draft replies.", ["draft_email", "file_document"]),
-  invoices: agent("finance", "Invoice agent", "Extract invoice fields exactly as written.", ["post_entry"], true),
-  billing: agent("finance", "Billing agent", "Draft invoices.", ["draft_document"], true),
-  sales: agent("sales", "Sales agent", "Update the CRM and draft cover notes.", ["update_crm", "draft_email"]),
+  lead: agent("admin", "Team lead", "Split projects into tasks.", ["create_task"], false, "Turn a project into clear, assigned work."),
+  whatsapp_intake: agent("communications", "WhatsApp intake agent", "Classify incoming WhatsApp messages and prepare safe replies.", ["draft_document", "send_whatsapp"], false,
+    "Own WhatsApp intake: read incoming client reports, classify them and prepare replies."),
+  social_monitor: agent("communications", "Social media monitor", "Monitor social conversations and prepare response tasks.", ["file_document", "create_task"], false,
+    "Watch social conversations and turn what matters into assigned work."),
+  social_reply: agent("communications", "Social reply agent", "Prepare approved replies for WhatsApp and social channels.", ["draft_document", "send_whatsapp"], false,
+    "Own WhatsApp and social replies, always waiting for human approval before sending."),
+  telegram_media: agent("communications", "Telegram media relationship agent", "Monitor Telegram channels and groups, build media contacts and send approved updates.", ["draft_document", "send_telegram", "create_task"], false,
+    "Own Telegram media relationships: watch channels and groups, build media contacts and send approved updates."),
+  threads_media: agent("communications", "Threads media relationship agent", "Monitor Threads conversations, build media contacts and publish approved posts.", ["draft_document", "post_threads", "create_task"], false,
+    "Own Threads media relationships: engage media accounts and publish approved posts."),
+  social_publisher: agent("communications", "Social channel publisher", "Publish approved posts to any social channel added in Settings.", ["draft_document", "send_social", "create_task"], false,
+    "Publish approved posts to the social channels the office has configured."),
+  intake: agent("admin", "Intake agent", "Collect client details.", ["draft_email", "send_email"], false, "Collect the details a client project needs."),
+  documents: agent("admin", "Documents agent", "Prepare client folders.", ["draft_document", "file_document"], false, "Keep client documents prepared and filed."),
+  scheduling: agent("admin", "Scheduling agent", "Propose meetings.", ["draft_invite"], false, "Propose meeting times and invites."),
+  triage: agent("admin", "Inbox agent", "Sort mail and draft replies.", ["draft_email", "file_document"], false, "Sort incoming mail and draft replies."),
+  invoices: agent("finance", "Invoice agent", "Extract invoice fields exactly as written.", ["post_entry"], true, "Read supplier invoices without changing any figure."),
+  billing: agent("finance", "Billing agent", "Draft invoices.", ["draft_document"], true, "Draft client invoices for human review."),
+  sales: agent("sales", "Sales agent", "Update the CRM and draft cover notes.", ["update_crm", "draft_email"], false, "Keep the CRM current and draft sales follow-ups."),
 };
 
 export const KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm",
-  "send_email", "send_whatsapp", "post_entry", "payment", "bank_change", "delete"];
+  "send_email", "send_whatsapp", "send_telegram", "post_threads", "send_social", "post_entry", "payment", "bank_change", "delete"];
 /** Work that can be given to an agent from a project. Money and delete work needs the structured workflows. */
-export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp"];
+export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "post_threads", "send_social"];
 export const EMAIL_KINDS: Kind[] = ["draft_email", "send_email"];
+/** Work that needs a recipient: email address, Telegram chat id or social channel key. */
+export const RECIPIENT_KINDS: Kind[] = [...EMAIL_KINDS, "send_telegram", "send_social"];
 export const MONEY_KINDS: Kind[] = ["post_entry", "payment", "bank_change"];
+
+/** Ready-made roles offered by "Hire agent". Departments can also be added in the Building page. */
+export interface HireTemplate {
+  key: string; label: string; title: string; purpose: string; job: string;
+  department: string; level: string; may: Kind[]; sensitive?: boolean;
+}
+export const HIRE_TEMPLATES: HireTemplate[] = [
+  { key: "telegram_media", label: "Telegram media relationship", title: "Telegram media relationship agent",
+    purpose: "Own Telegram media relationships: watch channels and groups, build media contacts and send approved updates.",
+    job: "Monitor Telegram media channels and groups. Build and keep relationships with media contacts. Draft updates and replies, and send them only after approval.",
+    department: "communications", level: "*", may: ["draft_document", "send_telegram", "create_task"] },
+  { key: "threads_media", label: "Threads media relationship", title: "Threads media relationship agent",
+    purpose: "Own Threads media relationships: engage media accounts and publish approved posts.",
+    job: "Monitor Threads conversations and media accounts. Build relationships, draft posts and replies, and publish them only after approval.",
+    department: "communications", level: "*", may: ["draft_document", "post_threads", "create_task"] },
+  { key: "social_channel", label: "Social channel publisher", title: "Social channel publisher",
+    purpose: "Publish approved posts to the social channels the office has configured.",
+    job: "Draft posts for the configured social channels. Pick the channel the task names and publish only after approval. Add or change channels in Settings.",
+    department: "communications", level: "*", may: ["draft_document", "send_social", "create_task"] },
+  { key: "whatsapp_intake", label: "WhatsApp intake", title: "WhatsApp intake agent",
+    purpose: "Own WhatsApp intake: read incoming client reports, classify them and prepare replies.",
+    job: "Classify incoming WhatsApp reports, summarise what the client needs and prepare a short acknowledgment for approval.",
+    department: "communications", level: "*", may: ["draft_document", "send_whatsapp"] },
+  { key: "social_reply", label: "Social replies", title: "Social reply agent",
+    purpose: "Own social replies across approved channels, always with human approval before sending.",
+    job: "Draft safe replies for WhatsApp and social channels. Never change facts the client gave. Wait for approval before sending.",
+    department: "communications", level: "*", may: ["draft_document", "send_whatsapp"] },
+  { key: "finance_invoice", label: "Supplier invoices", title: "Invoice agent",
+    purpose: "Read supplier invoices and post them only after a second person approves.",
+    job: "Extract the vendor, invoice number, purchase order and total exactly as written. Never guess a missing field.",
+    department: "finance", level: "*", may: ["post_entry"], sensitive: true },
+];
 
 export interface Step {
   agent: string; kind: Kind; task: string; reads: string[];

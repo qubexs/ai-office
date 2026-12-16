@@ -7,7 +7,7 @@ import { heartbeat, markWorkerOffline, registerWorker, workerScope } from "./run
 
 const config = loadConfig();
 const db = connect(config.DATABASE_URL);
-const tools = connector(config);
+const tools = connector(config, db);
 const worker = workerScope(config);
 let running = true;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { running = false; });

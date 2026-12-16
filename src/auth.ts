@@ -1,10 +1,23 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import type { Response } from "express";
 import { promisify } from "node:util";
 import { exec, rows, type Db } from "./db.js";
 import type { Actor } from "./engine.js";
 
 const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export const SESSION_COOKIE = "office_session";
+/** The browser cookie used by password, QR and SSO sign-in. */
+export const setSessionCookie = (res: Response, token: string, secure: boolean) =>
+  res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: "strict", secure, maxAge: 8 * 3600_000, path: "/" });
+
+/** Creates an 8-hour session for any sign-in method and returns the browser token. */
+export async function createSession(db: Db, userId: number): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await exec(db, "INSERT INTO sessions VALUES(?,?,datetime('now', '+8 hours'))", [sha(token), userId]);
+  return token;
+}
 
 export async function hashPassword(password: string) {
   const salt = randomBytes(16);
@@ -24,9 +37,7 @@ export async function login(db: Db, email: string, password: string): Promise<st
   const [user] = await rows<{ id: number; password_hash: string }>(db, "SELECT id,password_hash FROM users WHERE email=? AND active", [email]);
   // Hash even for unknown emails so timing does not reveal who has an account.
   if (!(await verify(password, user?.password_hash ?? DUMMY)) || !user) return null;
-  const token = randomBytes(32).toString("base64url");
-  await exec(db, "INSERT INTO sessions VALUES(?,?,datetime('now', '+8 hours'))", [sha(token), user.id]);
-  return token;
+  return createSession(db, user.id);
 }
 
 export async function session(db: Db, token: string): Promise<Actor | null> {

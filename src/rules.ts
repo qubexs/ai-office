@@ -12,7 +12,7 @@ export function decide(agent: Agent, kind: Kind, level: Level, templated = false
   if (ALWAYS_HUMAN.includes(kind)) return "approve";
   if (DRAFT.includes(kind)) return "auto";
   if (REVERSIBLE.includes(kind) && level !== "trainee") return "auto";
-  if (kind === "send_email" && level === "senior" && templated)
+  if ((kind === "send_email" || kind === "send_telegram" || kind === "post_threads" || kind === "send_social") && level === "senior" && templated)
     return sequence % SPOT_CHECK_EVERY === 0 ? "approve" : "auto";
   return "approve";
 }
@@ -36,6 +36,21 @@ export function review(kind: Kind, p: Payload, order?: PurchaseOrder, alreadyPos
   if (kind === "send_whatsapp") {
     if (!/^\+?[0-9][0-9 ()-]{5,20}$/.test(p.to ?? "")) problems.push("recipient is not one valid phone number");
     if (text.length > 4000) problems.push("WhatsApp text is longer than 4000 characters");
+  }
+  if (kind === "send_telegram") {
+    if (!/^(@[A-Za-z][A-Za-z0-9_]{3,31}|-?\d{5,20})$/.test((p.to ?? "").trim()))
+      problems.push("recipient is not one Telegram chat id or @channel");
+    if (text.length > 4096) problems.push("Telegram text is longer than 4096 characters");
+  }
+  if (kind === "post_threads") {
+    if (!text.trim()) problems.push("Threads post is empty");
+    if (text.length > 500) problems.push("Threads posts are limited to 500 characters");
+  }
+  if (kind === "send_social") {
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test((p.to ?? "").trim()))
+      problems.push("choose one social channel (its key from Settings)");
+    if (!text.trim()) problems.push("social post is empty");
+    if (text.length > 5000) problems.push("social post is longer than 5000 characters");
   }
   if (kind === "post_entry") {
     for (const field of ["vendor", "invoice_no", "po", "amount"] as const) if (!p[field]) problems.push(`missing ${field}`);

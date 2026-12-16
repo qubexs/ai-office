@@ -98,7 +98,7 @@ const SCHEMA = [
     recipient TEXT NOT NULL DEFAULT '', case_id INTEGER, created_by INTEGER NOT NULL,
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, title TEXT NOT NULL, job TEXT NOT NULL,
-    department TEXT NOT NULL, level TEXT NOT NULL DEFAULT '*', may TEXT NOT NULL,
+    purpose TEXT NOT NULL DEFAULT '', department TEXT NOT NULL, level TEXT NOT NULL DEFAULT '*', may TEXT NOT NULL,
     sensitive BOOLEAN NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT 1, builtin BOOLEAN NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS whatsapp_messages(message_id TEXT PRIMARY KEY, from_phone TEXT NOT NULL,
     sender_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, case_id INTEGER, received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -107,6 +107,25 @@ const SCHEMA = [
     current_agent TEXT, current_task TEXT, current_kind TEXT, current_phase TEXT, current_case_id INTEGER,
     processed INTEGER NOT NULL DEFAULT 0, started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  // Sign-in: OAuth/OIDC state (one-time) and QR device-pairing tickets.
+  `CREATE TABLE IF NOT EXISTS auth_states(state TEXT PRIMARY KEY, provider TEXT NOT NULL, verifier TEXT,
+    expires_at DATETIME NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS qr_logins(id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', user_id INTEGER, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL, approved_at DATETIME, consumed_at DATETIME,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+  // AI usage, per-model pricing and custom social channels that can be added in Settings.
+  `CREATE TABLE IF NOT EXISTS ai_usage(id INTEGER PRIMARY KEY AUTOINCREMENT, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    provider TEXT NOT NULL, model TEXT NOT NULL, agent TEXT, department TEXT, case_id INTEGER,
+    input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0, cost NUMERIC(14,6) NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD')`,
+  `CREATE INDEX IF NOT EXISTS ai_usage_at ON ai_usage(at)`,
+  `CREATE TABLE IF NOT EXISTS model_prices(model TEXT PRIMARY KEY, input_per_million NUMERIC(14,6) NOT NULL DEFAULT 0,
+    output_per_million NUMERIC(14,6) NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS social_channels(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, endpoint TEXT NOT NULL, token TEXT NOT NULL DEFAULT '', active BOOLEAN NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 ];
 
 export async function migrate(db: Db): Promise<void> {
@@ -118,11 +137,18 @@ export async function migrate(db: Db): Promise<void> {
   }
   const workerColumns = await db.all<{ name: string }>("PRAGMA table_info(worker_nodes)");
   if (!workerColumns.some((c) => c.name === "current_phase")) await db.run("ALTER TABLE worker_nodes ADD COLUMN current_phase TEXT");
+  const agentColumns = await db.all<{ name: string }>("PRAGMA table_info(agents)");
+  if (!agentColumns.some((c) => c.name === "purpose")) await db.run("ALTER TABLE agents ADD COLUMN purpose TEXT NOT NULL DEFAULT ''");
   await db.run("INSERT OR IGNORE INTO settings VALUES('stopped','0')");
+  await db.run("INSERT OR IGNORE INTO model_prices(model,input_per_million,output_per_million,currency) VALUES('fake-local',0,0,'USD')");
+  await db.run("INSERT OR IGNORE INTO model_prices(model,input_per_million,output_per_million,currency) VALUES('fake-cloud',0,0,'USD')");
 
-  for (const [name, a] of Object.entries(AGENTS))
-    await db.run("INSERT OR IGNORE INTO agents(id,title,job,department,may,sensitive,builtin) VALUES(?,?,?,?,?,?,1)",
-      [name, a.title, a.job, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0]);
+  for (const [name, a] of Object.entries(AGENTS)) {
+    await db.run("INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin) VALUES(?,?,?,?,?,?,?,1)",
+      [name, a.title, a.job, a.purpose, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0]);
+    // Built-in agents that existed before purpose was stored get their description filled in.
+    await db.run("UPDATE agents SET purpose=? WHERE id=? AND purpose=''", [a.purpose, name]);
+  }
 
   // Give automatically-created locations a human-friendly name (for example, Ground
   // instead of "Level ground"). Keep explicitly renamed locations unchanged.

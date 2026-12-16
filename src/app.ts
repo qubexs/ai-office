@@ -6,16 +6,18 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { login, logout, session } from "./auth.js";
+import { login, logout, session, setSessionCookie, SESSION_COOKIE } from "./auth.js";
 import type { Config } from "./config.js";
 import { audit, exec, isStopped, json, marks, rows, type Db } from "./db.js";
 import { openCase, Problem, resolve, retry, type Actor } from "./engine.js";
 import { WORKFLOWS } from "./office.js";
 import { levelExists, orgRoutes } from "./org.js";
 import { listWorkers, summarizeWorkers } from "./runtime.js";
+import { settingsRoutes } from "./settings.js";
+import { authRoutes } from "./sso.js";
 import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
 
-const COOKIE = "office_session";
+const COOKIE = SESSION_COOKIE;
 const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
 const id = z.coerce.number().int().positive();
 const MONEY_KIND_SET = ["post_entry", "payment"];
@@ -142,8 +144,11 @@ export function createApp(db: Db, config: Config) {
     const { email, password } = z.object({ email: z.string().max(190), password: z.string().max(200) }).parse(req.body);
     const value = await login(db, email, password);
     if (!value) throw new Problem("wrong email or password", 401);
-    res.cookie(COOKIE, value, { httpOnly: true, sameSite: "strict", secure, maxAge: 8 * 3600_000, path: "/" }).json({ ok: true });
+    setSessionCookie(res, value, secure).json({ ok: true });
   });
+
+  // QR, Google/Microsoft and generic OIDC sign-in. These run before the session check.
+  app.use("/api/auth", authRoutes(db, config));
 
   app.use("/api", async (req, res, next) => {
     const user = await session(db, token(req));
@@ -517,6 +522,7 @@ export function createApp(db: Db, config: Config) {
   });
 
   app.use("/api", orgRoutes(db));
+  app.use("/api", settingsRoutes(db, config));
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);

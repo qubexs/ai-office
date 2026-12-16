@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { api, type Agent, type Department, type Level, type Me, type Project, type Task } from "../api";
+import { api, type Agent, type Department, type Level, type Me, type Project, type SocialChannel, type Task } from "../api";
 import type { Report } from "../App";
 import { Empty, hue, KIND_NAMES, kindName, Modal, Pill, sentence } from "../ui";
 import { useList } from "../useList";
 
 const STATUS: Record<string, [string, string]> = { planned: ["Planned", "idle"], active: ["Active", "info"], on_hold: ["On hold", "warn"], done: ["Done", "ok"] };
 const EMAIL = ["draft_email", "send_email"];
-const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp"];
+const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "post_threads"];
 
 type Props = { me: Me; levels?: Level[]; reload: () => void; levelCode?: string; projectId?: string; report: Report };
 type Dialog = "level" | "rename" | "department" | "project";
@@ -149,10 +149,11 @@ function QuickAgentDialog({ levels, level, department, onClose, done }: {
   return (
     <Modal title={`Add agent to ${department.name}`} submit="Add agent" onClose={onClose}
       onSubmit={(f) => api("/agents", {
-        title: f.get("title"), job: f.get("job"), department: department.key,
+        title: f.get("title"), purpose: f.get("purpose"), job: f.get("job"), department: department.key,
         level: f.get("level"), may: f.getAll("may"), sensitive: f.has("sensitive"), active: f.has("active"),
       }).then(done)}>
       <label>Name<input name="title" maxLength={60} required autoFocus placeholder="Support agent" /></label>
+      <label>Purpose<input name="purpose" maxLength={300} placeholder="Own Telegram media relationships" /></label>
       <label>Instructions<textarea name="job" rows={3} maxLength={1000} required /></label>
       <label>Location<select name="level" defaultValue={level.code}>
         <option value="*">All locations</option>
@@ -248,16 +249,20 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
           </div>
         ) : <Empty title="No tasks yet">Add a task, pick the agent, then give it to them.</Empty>}
       </section>
-      {adding && team && <TaskDialog team={team} project={project} onClose={() => setAdding(false)} done={update} />}
+      {adding && team && <TaskDialog team={team} project={project} onClose={() => setAdding(false)} done={update} report={report} />}
     </div>
   );
 }
 
-function TaskDialog({ team, project, onClose, done }: { team: Agent[]; project: Project; onClose: () => void; done: () => void }) {
+function TaskDialog({ team, project, onClose, done, report }: {
+  team: Agent[]; project: Project; onClose: () => void; done: () => void; report: Report;
+}) {
   const [agentId, setAgentId] = useState(team[0]!.id);
+  const [channels] = useList<SocialChannel>("/social-channels", report);
   const allowed = (team.find((a) => a.id === agentId) ?? team[0]!).may.filter((k) => TASK_KINDS.includes(k));
   const [picked, setKind] = useState(allowed[0]!);
   const kind = allowed.includes(picked) ? picked : allowed[0]!;
+  const activeChannels = channels?.filter((c) => c.active) ?? [];
   return (
     <Modal title="Add task" submit="Add task" onClose={onClose}
       onSubmit={(f) => api(`/projects/${project.id}/tasks`, Object.fromEntries(f)).then(done)}>
@@ -267,6 +272,14 @@ function TaskDialog({ team, project, onClose, done }: { team: Agent[]; project: 
       <label>Type of work<select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
         {allowed.map((k) => <option key={k} value={k}>{sentence(kindName(k))}</option>)}</select></label>
       {EMAIL.includes(kind) && <label>Recipient email<input name="recipient" type="email" required /></label>}
+      {kind === "send_telegram" && <label>Telegram chat id or @channel<input name="recipient" required placeholder="@mediachannel or -1001234567890" /></label>}
+      {kind === "send_social" && (activeChannels.length ? (
+        <label>Social channel<select name="recipient" required>
+          {activeChannels.map((c) => <option key={c.key} value={c.key}>{c.label} ({c.key})</option>)}
+        </select></label>
+      ) : (
+        <p className="banner">No social channel is switched on yet. <a href="#settings">Add one in Settings</a>, then come back.</p>
+      ))}
       <label>Instructions for the agent<textarea name="details" rows={4} maxLength={5000} /></label>
     </Modal>
   );
