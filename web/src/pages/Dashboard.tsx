@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { DashboardData, Level } from "../api";
 import type { Page, Report } from "../App";
-import { Empty, kindName, Pill, sentence } from "../ui";
+import { Empty, kindName, Pill, sentence, when, WORKER_STATES } from "../ui";
 import { useData } from "../useList";
 import { MoneyTrend, usd } from "./Accounting";
 
@@ -102,6 +102,69 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
         </> : <Empty title="Finance view only">Money flow is visible to admin and finance users.</Empty>}
       </section>
     </div>
+
+    <section className="card node-panel">
+      <div className="card-head">
+        <div>
+          <h3>Background worker nodes</h3>
+          <small className="muted">Live node states · refreshes every 5 seconds</small>
+        </div>
+        <div className="node-summary">
+          <Pill tone={data.workerSummary.active ? "ok" : "idle"}>{data.workerSummary.active} active</Pill>
+          {!!data.workerSummary.running && <Pill tone="ok"><i className="inline-pulse" />{data.workerSummary.running} running</Pill>}
+          {!!data.workerSummary.evaluating && <Pill tone="info"><i className="inline-pulse" />{data.workerSummary.evaluating} evaluating</Pill>}
+          {!!data.workerSummary.waiting && <Pill tone="idle">{data.workerSummary.waiting} waiting</Pill>}
+          {!!data.workerSummary.onHold && <Pill tone="warn">{data.workerSummary.onHold} on hold</Pill>}
+          {!!data.workerSummary.inactive && <Pill tone="bad">{data.workerSummary.inactive} inactive</Pill>}
+          <button type="button" className="link-btn" onClick={() => onNavigate("runtime")}>Runtime &amp; nodes →</button>
+        </div>
+      </div>
+      {data.workers.length ? (
+        <div className="dash-node-grid">
+          {data.workers.map((w) => {
+            const meta = WORKER_STATES[w.state] ?? { label: sentence(w.state), tone: "idle" };
+            const dot = w.state === "running" || w.state === "evaluating" ? "on" : w.state === "on_hold" ? "wait" : w.state === "inactive" ? "off" : "";
+            const busy = w.state === "running" || w.state === "evaluating";
+            return (
+              <div key={w.id} className={`dash-node state-${w.state}`}>
+                <div className="dash-node-head">
+                  <div className="agent-name">
+                    <span className={`pulse-dot ${dot}`} />
+                    <div>
+                      <strong>{w.name}</strong>
+                      <small>
+                        {w.departments.includes("*") ? "All departments" : w.departments.map(sentence).join(", ")}
+                        {" · "}
+                        {w.floors.includes("*") ? "All floors" : w.floors.map(sentence).join(", ")}
+                      </small>
+                    </div>
+                  </div>
+                  <Pill tone={meta.tone}>{meta.label}</Pill>
+                </div>
+                {busy ? (
+                  <div className="dash-node-job">
+                    {w.currentAgent && <strong>{sentence(w.currentAgent)}</strong>}
+                    <span>{w.currentTask}{w.currentCaseId ? ` · Case #${w.currentCaseId}` : ""}</span>
+                  </div>
+                ) : w.state === "on_hold" ? (
+                  <p className="dash-node-note">Office is stopped — this node is holding new work until agents resume.</p>
+                ) : w.state === "waiting" ? (
+                  <p className="dash-node-note">Online and waiting for queued work.</p>
+                ) : (
+                  <p className="dash-node-note">No recent heartbeat — check the worker process or container.</p>
+                )}
+                <div className="dash-node-foot">
+                  <span>{w.processed} processed this session</span>
+                  <span>{w.online ? `last seen ${w.ageSeconds}s ago` : `last seen ${when(w.lastSeen)}`}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <Empty title="No background worker nodes yet">Start a worker on Windows with <code>npm run worker</code>, or run Docker Compose on Linux.</Empty>
+      )}
+    </section>
 
     <div className="columns">
       <section className="card">

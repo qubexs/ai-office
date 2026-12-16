@@ -203,3 +203,28 @@ label.check { display: flex; align-items: center; gap: 8px; margin: .35rem 0; fo
   .skills li { grid-template-columns: 1fr auto; }
   fieldset, .pair { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Dashboard background worker nodes */
+.node-panel { margin-bottom: 16px; }
+.node-panel .card-head { align-items: flex-start; flex-wrap: wrap; }
+.node-panel .card-head h3 { margin: 0 0 2px; }
+.node-panel .card-head small { font-size: .76rem; }
+.node-summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.node-summary .pill { margin: 0; }
+.dash-node-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.dash-node { border: 1px solid var(--line); border-left: 4px solid #94a3b8; border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; background: #fbfcfe; }
+.dash-node.state-running { border-left-color: #1b9d68; }
+.dash-node.state-evaluating { border-left-color: #2747d6; }
+.dash-node.state-waiting { border-left-color: #94a3b8; }
+.dash-node.state-on_hold { border-left-color: #f0a92e; }
+.dash-node.state-inactive { border-left-color: #dc4c3e; opacity: .85; }
+.dash-node-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.dash-node-head .agent-name strong { display: block; font-size: .86rem; overflow-wrap: anywhere; }
+.dash-node-head .agent-name small { font-size: .72rem; color: var(--muted); }
+.dash-node-head .pill { margin: 0; }
+.dash-node-job { background: #f1f5ff; border: 1px solid #d7e3ff; border-radius: 6px; padding: 7px 9px; font-size: .78rem; display: grid; gap: 2px; color: #2c3e63; }
+.dash-node-job strong { color: var(--ink); }
+.dash-node-job span { overflow-wrap: anywhere; }
+.dash-node-note { margin: 0; font-size: .78rem; color: var(--muted); min-height: 2.1em; }
+.dash-node-foot { display: flex; justify-content: space-between; gap: 8px; font-size: .72rem; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; flex-wrap: wrap; }
+.pulse-dot.off { background: #dc4c3e; }

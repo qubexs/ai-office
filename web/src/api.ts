@@ -41,6 +41,9 @@ export interface DashboardData {
   departmentProgress: (ProgressRow & { department: string })[];
   locationProgress: (ProgressRow & { floor: string; name: string })[];
   agentProgress: { agent: string; title: string | null; department: string | null; total: number; running: number; pending: number; done: number; problems: number }[];
+  workers: WorkerNode[];
+  workerSummary: WorkerSummary;
+  stopped: boolean;
   money: MoneyFlow | null;
 }
 
@@ -60,11 +63,17 @@ export interface ReportsData {
 export interface WorkerNode {
   id: string; name: string; host: string; pid: number | null;
   departments: string[]; floors: string[]; status: "online" | "offline"; online: boolean;
-  currentAgent: string | null; currentTask: string | null; currentKind: string | null; currentCaseId: number | null;
-  processed: number; startedAt: string; lastSeen: string; ageSeconds: number;
+  state: "running" | "evaluating" | "waiting" | "on_hold" | "inactive";
+  currentAgent: string | null; currentTask: string | null; currentKind: string | null; currentPhase: string | null;
+  currentCaseId: number | null; processed: number; startedAt: string; lastSeen: string; ageSeconds: number;
+}
+export interface WorkerSummary {
+  total: number; active: number; inactive: number;
+  running: number; evaluating: number; waiting: number; onHold: number;
 }
 export interface RuntimeData {
   workers: WorkerNode[];
+  workerSummary: WorkerSummary;
   queues: {
     totalCases: number; queuedCases: number; runningCases: number; doneCases: number; failedCases: number;
     pendingApprovals: number; approvedActions: number; runningActions: number; doneActions: number; problems: number;

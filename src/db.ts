@@ -104,7 +104,7 @@ const SCHEMA = [
     sender_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, case_id INTEGER, received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS worker_nodes(id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL, pid INTEGER,
     departments TEXT NOT NULL DEFAULT '*', floors TEXT NOT NULL DEFAULT '*', status TEXT NOT NULL DEFAULT 'online',
-    current_agent TEXT, current_task TEXT, current_kind TEXT, current_case_id INTEGER,
+    current_agent TEXT, current_task TEXT, current_kind TEXT, current_phase TEXT, current_case_id INTEGER,
     processed INTEGER NOT NULL DEFAULT 0, started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 ];
@@ -116,6 +116,8 @@ export async function migrate(db: Db): Promise<void> {
     const columns = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
     if (!columns.some((c) => c.name === "floor")) await db.run(`ALTER TABLE ${table} ADD COLUMN floor TEXT NOT NULL DEFAULT '*'`);
   }
+  const workerColumns = await db.all<{ name: string }>("PRAGMA table_info(worker_nodes)");
+  if (!workerColumns.some((c) => c.name === "current_phase")) await db.run("ALTER TABLE worker_nodes ADD COLUMN current_phase TEXT");
   await db.run("INSERT OR IGNORE INTO settings VALUES('stopped','0')");
 
   for (const [name, a] of Object.entries(AGENTS))

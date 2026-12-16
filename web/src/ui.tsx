@@ -13,6 +13,15 @@ export const KIND_NAMES: Record<string, string> = {
 };
 export const kindName = (kind: string) => KIND_NAMES[kind] ?? sentence(kind);
 
+/** Live state labels for background worker nodes. */
+export const WORKER_STATES: Record<string, { label: string; tone: string }> = {
+  running: { label: "Running", tone: "ok" },
+  evaluating: { label: "Evaluating", tone: "info" },
+  waiting: { label: "Waiting", tone: "idle" },
+  on_hold: { label: "On hold", tone: "warn" },
+  inactive: { label: "Inactive", tone: "bad" },
+};
+
 /** A stable colour per department, so the same team looks the same on every level. */
 const HUES: Record<string, number> = { admin: 222, finance: 158, sales: 28 };
 export const hue = (key: string) => HUES[key] ?? [...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 280);

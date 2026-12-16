@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { RuntimeData } from "../api";
 import type { Report } from "../App";
-import { Empty, Pill, sentence, when } from "../ui";
+import { Empty, Pill, sentence, when, WORKER_STATES } from "../ui";
 import { useData } from "../useList";
 
 const pct = (part: number, total: number) => (total ? Math.min(100, Math.round((part / total) * 100)) : 0);
@@ -11,14 +11,12 @@ function Meter({ value, total, tone = "ok" }: { value: number; total: number; to
   return <span className="mini-bar runtime-meter"><i className={tone} style={{ width: `${width}%` }} /></span>;
 }
 
-const statusTone: Record<string, string> = { online: "ok", offline: "bad" };
-
 export function Runtime({ report }: { report: Report }) {
   const [data, load] = useData<RuntimeData>("/runtime", report);
   if (!data) return <p>Loading runtime…</p>;
 
   const online = data.workers.filter((w) => w.online).length;
-  const busy = data.workers.filter((w) => w.online && w.currentTask).length;
+  const ws = data.workerSummary;
   const q = data.queues;
   const uptime = (() => {
     const s = data.server.uptimeSeconds;
@@ -36,7 +34,7 @@ export function Runtime({ report }: { report: Report }) {
       </div>
 
       <div className="kpi-grid runtime-kpis">
-        <div className={`card kpi-card ${online ? "in" : "out"}`}><span>Workers online</span><strong>{online}/{data.workers.length}</strong><small>{busy} busy now</small></div>
+        <div className={`card kpi-card ${online ? "in" : "out"}`}><span>Workers online</span><strong>{online}/{data.workers.length}</strong><small>{ws.running} running · {ws.evaluating} evaluating · {ws.waiting} waiting</small></div>
         <div className="card kpi-card warn"><span>Queued cases</span><strong>{q.queuedCases}</strong><small>{q.runningCases} running · {q.totalCases} total</small></div>
         <div className="card kpi-card"><span>Approved queue</span><strong>{q.approvedActions}</strong><small>{q.runningActions} executing now</small></div>
         <div className="card kpi-card warn"><span>Waiting for approval</span><strong>{q.pendingApprovals}</strong><small>human review needed</small></div>
@@ -51,14 +49,18 @@ export function Runtime({ report }: { report: Report }) {
         </div>
         {data.workers.length ? (
           <div className="worker-grid">
-            {data.workers.map((w) => (
-              <article key={w.id} className={`card worker-card ${w.online ? "" : "is-offline"}`}>
+            {data.workers.map((w) => {
+              const meta = WORKER_STATES[w.state] ?? { label: sentence(w.state), tone: "idle" };
+              const dot = w.state === "running" || w.state === "evaluating" ? "on" : w.state === "on_hold" ? "wait" : w.state === "inactive" ? "off" : "";
+              const job = w.state === "running" || w.state === "evaluating";
+              return (
+              <article key={w.id} className={`card worker-card ${w.online ? "" : "is-offline"} state-${w.state}`}>
                 <div className="worker-head">
                   <div>
                     <strong>{w.name}</strong>
                     <small>{w.host}{w.pid ? ` · PID ${w.pid}` : ""}</small>
                   </div>
-                  <Pill tone={statusTone[w.status] ?? "idle"}>{w.online ? "Online" : "Offline"}</Pill>
+                  <Pill tone={meta.tone}>{meta.label}</Pill>
                 </div>
                 <div className="worker-scope">
                   {w.departments.map((d) => (
@@ -68,9 +70,9 @@ export function Runtime({ report }: { report: Report }) {
                   ))}
                   {w.floors.map((f) => <span key={f} className="scope-chip floor">{f === "*" ? "All floors" : sentence(f)}</span>)}
                 </div>
-                {w.online && w.currentTask ? (
+                {job ? (
                   <div className="worker-job">
-                    <span className="pulse-dot on" />
+                    <span className={`pulse-dot ${dot}`} />
                     <div>
                       <strong>{w.currentAgent ? sentence(w.currentAgent) : "Workflow engine"}</strong>
                       <p>{w.currentTask}</p>
@@ -78,7 +80,7 @@ export function Runtime({ report }: { report: Report }) {
                     </div>
                   </div>
                 ) : (
-                  <div className="worker-idle"><span className={`pulse-dot ${w.online ? "" : "wait"}`} />{w.online ? "Idle, waiting for work" : "No recent heartbeat"}</div>
+                  <div className="worker-idle"><span className={`pulse-dot ${dot}`} />{w.state === "on_hold" ? "On hold — office is stopped" : w.state === "waiting" ? "Waiting for queued work" : "No recent heartbeat"}</div>
                 )}
                 <dl className="worker-meta">
                   <div><dt>Session processed</dt><dd>{w.processed}</dd></div>
@@ -86,7 +88,7 @@ export function Runtime({ report }: { report: Report }) {
                   <div><dt>Last seen</dt><dd>{w.online ? `${w.ageSeconds}s ago` : when(w.lastSeen)}</dd></div>
                 </dl>
               </article>
-            ))}
+            );})}
           </div>
         ) : (
           <div className="card"><Empty title="No worker has checked in yet">Start a worker with <code>npm run worker</code> on Windows, or <code>docker compose up -d</code> on Linux.</Empty></div>

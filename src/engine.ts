@@ -93,7 +93,7 @@ export async function runCase(db: Db, config: Config, caseId: number, workerId?:
         return;
       }
       if ((await rows(db, "SELECT 1 FROM actions WHERE case_id=? AND step_no=?", [caseId, stepNo])).length) continue;
-      if (workerId) await setWorkerJob(db, workerId, { agent: step.agent, kind: step.kind, case_id: caseId,
+      if (workerId) await setWorkerJob(db, workerId, { agent: step.agent, kind: step.kind, phase: "evaluating", case_id: caseId,
         task: `Step ${stepNo + 1}/${flow.steps.length}: ${step.task}`.slice(0, 240) });
       const agent = await loadAgent(db, step.agent);
       const { payload, model } = await produce(config, agent, step, data);
@@ -211,7 +211,7 @@ export async function workOnce(db: Db, config: Config, connector: Connector, opt
       WHERE a.status='approved' AND ${filter.sql} ORDER BY a.id LIMIT 1`, filter.args);
     if (!a) return undefined;
     await exec(c, "UPDATE actions SET status='running', updated_at=datetime('now') WHERE id=?", [a.id]);
-    if (worker) await setWorkerJob(c, worker.id, { agent: a.agent, kind: a.kind, case_id: a.case_id,
+    if (worker) await setWorkerJob(c, worker.id, { agent: a.agent, kind: a.kind, phase: "running", case_id: a.case_id,
       task: `Execute ${a.kind.replaceAll("_", " ")} for case #${a.case_id} (${a.department})` });
     return a;
   });
@@ -236,7 +236,7 @@ export async function workOnce(db: Db, config: Config, connector: Connector, opt
     const [k] = await rows<{ id: number }>(c, `SELECT k.id FROM cases k WHERE k.status='queued' AND ${filter.sql} ORDER BY k.id LIMIT 1`, filter.args);
     if (!k) return undefined;
     await exec(c, "UPDATE cases SET status='running', updated_at=datetime('now') WHERE id=?", [k.id]);
-    if (worker) await setWorkerJob(c, worker.id, { case_id: k.id, kind: "workflow", agent: null, task: `Run workflow for case #${k.id}` });
+    if (worker) await setWorkerJob(c, worker.id, { case_id: k.id, kind: "workflow", phase: "evaluating", agent: null, task: `Run workflow for case #${k.id}` });
     return k.id;
   });
   if (caseId) {

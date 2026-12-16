@@ -12,7 +12,7 @@ import { audit, exec, isStopped, json, marks, rows, type Db } from "./db.js";
 import { openCase, Problem, resolve, retry, type Actor } from "./engine.js";
 import { WORKFLOWS } from "./office.js";
 import { levelExists, orgRoutes } from "./org.js";
-import { WORKER_ONLINE_SECONDS } from "./runtime.js";
+import { listWorkers, summarizeWorkers } from "./runtime.js";
 import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
 
 const COOKIE = "office_session";
@@ -251,7 +251,9 @@ export function createApp(db: Db, config: Config) {
   app.get("/api/dashboard", async (_req, res) => {
     const u = me(res);
     const [where, args] = scope(u);
-    const [cases, actions, departmentProgress, locationProgress, agentProgress] = await Promise.all([
+    const stopped = await isStopped(db);
+    const [workers, cases, actions, departmentProgress, locationProgress, agentProgress] = await Promise.all([
+      listWorkers(db, stopped),
       rows(db, `SELECT k.id,k.workflow,k.floor,k.status,k.updated_at FROM cases k WHERE ${where} ORDER BY k.updated_at DESC LIMIT 20`, args),
       rows(db, `SELECT a.id,a.case_id,a.agent,a.kind,a.status,a.updated_at FROM actions a JOIN cases k ON k.id=a.case_id
         WHERE a.status IN ('running','pending','approved') AND ${where} ORDER BY a.updated_at DESC LIMIT 20`, args),
@@ -286,6 +288,9 @@ export function createApp(db: Db, config: Config) {
       departmentProgress: departmentProgress.map((r) => ({ ...r, total: Number(r.total ?? 0), done: Number(r.done ?? 0), active: Number(r.active ?? 0), failed: Number(r.failed ?? 0) })),
       locationProgress: locationProgress.map((r) => ({ ...r, total: Number(r.total ?? 0), done: Number(r.done ?? 0), active: Number(r.active ?? 0), failed: Number(r.failed ?? 0) })),
       agentProgress: agentProgress.map((r) => ({ ...r, total: Number(r.total ?? 0), running: Number(r.running ?? 0), pending: Number(r.pending ?? 0), done: Number(r.done ?? 0), problems: Number(r.problems ?? 0) })),
+      workers,
+      workerSummary: summarizeWorkers(workers),
+      stopped,
       money,
     });
   });
@@ -299,14 +304,9 @@ export function createApp(db: Db, config: Config) {
 
   app.get("/api/runtime", async (_req, res) => {
     const [where, args] = scope(me(res));
-    const [workerRows, caseRows, actionRows, agentRows, levelRows] = await Promise.all([
-      rows<{ id: string; name: string; host: string; pid: number | null; departments: string; floors: string; status: string;
-        current_agent: string | null; current_task: string | null; current_kind: string | null; current_case_id: number | null;
-        processed: number; started_at: string; last_seen: string; age_seconds: number }>(db,
-        `SELECT id,name,host,pid,departments,floors,status,current_agent,current_task,current_kind,current_case_id,
-           processed,started_at,last_seen,
-           CAST((julianday('now') - julianday(last_seen)) * 86400 AS INTEGER) age_seconds
-         FROM worker_nodes ORDER BY name, id`),
+    const stopped = await isStopped(db);
+    const [workers, caseRows, actionRows, agentRows, levelRows] = await Promise.all([
+      listWorkers(db, stopped),
       rows<{ department: string; floor: string; total: number; queued: number; running: number; done: number; failed: number }>(db,
         `SELECT k.department, k.floor, COUNT(*) total, SUM(k.status='queued') queued, SUM(k.status='running') running,
            SUM(k.status='done') done, SUM(k.status='failed') failed
@@ -320,19 +320,6 @@ export function createApp(db: Db, config: Config) {
       rows<{ code: string; name: string }>(db, "SELECT code,name FROM levels"),
     ]);
     const num = (value: unknown) => Number(value ?? 0);
-    const workers = workerRows.map((w) => {
-      const ageSeconds = Math.max(0, num(w.age_seconds));
-      const online = w.status === "online" && ageSeconds <= WORKER_ONLINE_SECONDS;
-      return {
-        id: w.id, name: w.name, host: w.host, pid: w.pid,
-        departments: w.departments.split(",").map((s) => s.trim()).filter(Boolean),
-        floors: w.floors.split(",").map((s) => s.trim()).filter(Boolean),
-        status: online ? "online" : "offline", online,
-        currentAgent: w.current_agent, currentTask: w.current_task, currentKind: w.current_kind,
-        currentCaseId: w.current_case_id, processed: num(w.processed), startedAt: w.started_at,
-        lastSeen: w.last_seen, ageSeconds,
-      };
-    });
 
     interface DeptStat { department: string; total: number; queued: number; running: number; done: number; failed: number;
       pending: number; approved: number; runningActions: number; doneActions: number; problems: number; totalActions: number; completionRate?: number }
@@ -394,6 +381,7 @@ export function createApp(db: Db, config: Config) {
     const runningAgents = new Set(workers.filter((w) => w.online && w.currentAgent).map((w) => w.currentAgent!));
     res.json({
       workers,
+      workerSummary: summarizeWorkers(workers),
       queues: {
         totalCases: caseTotals.total, queuedCases: caseTotals.queued, runningCases: caseTotals.running,
         doneCases: caseTotals.done, failedCases: caseTotals.failed,
