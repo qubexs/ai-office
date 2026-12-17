@@ -8,6 +8,11 @@ export interface Case { id: number; workflow: string; floor: string; department:
 export interface Agent {
   id: string; title: string; job: string; purpose: string; department: string; level: string; may: string[];
   sensitive: boolean; active: boolean; builtin: boolean; manager: boolean; trust: Record<string, { level: string; streak: number }>;
+  ai_provider: string; ai_model: string; ai_provider_label: string; ai_provider_active: boolean | null;
+}
+export interface SkillCollection {
+  id: number; key: string; label: string; description: string; skills: string[];
+  builtin: boolean; createdAt: string; updatedAt: string;
 }
 export interface Department { id: number; level: string; key: string; name: string; projects: number; open: number; agents: number }
 export interface Level { code: string; name: string; departments: Department[] }

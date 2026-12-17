@@ -13,6 +13,23 @@ export const KIND_NAMES: Record<string, string> = {
   bank_change: "Change bank details", delete: "Delete records",
 };
 export const kindName = (kind: string) => KIND_NAMES[kind] ?? sentence(kind);
+export const KIND_HINTS: Record<string, string> = {
+  draft_email: "Write an email draft for a person to review.",
+  draft_document: "Prepare a document, summary or post draft.",
+  draft_invite: "Propose a meeting invite and time.",
+  file_document: "Store and organise a document in the office.",
+  create_task: "Break work into assigned tasks.",
+  update_crm: "Add or update contact and deal notes.",
+  send_email: "Send email after approval.",
+  send_whatsapp: "Reply on WhatsApp after approval.",
+  send_telegram: "Send a Telegram message after approval.",
+  post_threads: "Publish a Threads post after approval.",
+  send_social: "Publish to any configured social channel after approval.",
+  post_entry: "Post an accounting entry after review.",
+  payment: "Prepare a payment, always needing approval.",
+  bank_change: "Change bank details, always needing approval.",
+  delete: "Delete records, always needing approval.",
+};
 
 /** Live state labels for background worker nodes. */
 export const WORKER_STATES: Record<string, { label: string; tone: string }> = {

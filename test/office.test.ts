@@ -36,7 +36,7 @@ const invoice = (no: string, total = "100.00") => ({ workflow: "invoice",
 beforeAll(async () => {
   await db.run("PRAGMA foreign_keys=OFF");
   for (const t of ["users", "sessions", "cases", "actions", "agent_levels", "purchase_orders", "posted_invoices", "audit_log", "settings",
-    "tasks", "projects", "departments", "levels", "agents", "extensions", "social_channels"])
+    "tasks", "projects", "departments", "levels", "agents", "extensions", "social_channels", "ai_providers", "skill_collections"])
     await db.run(`DROP TABLE IF EXISTS ${t}`);
   await db.run("PRAGMA foreign_keys=ON");
   await migrate(db);
@@ -193,6 +193,75 @@ describe("office", () => {
         level: writer.level, may: writer.may, manager: false, active: false });
       const run = (await admin(`/api/projects/${project.id}/run`, {})).body;
       expect(run).toEqual({ started: 0, skipped: ["Write post"] });
+    });
+  });
+
+  describe("agent AI provider and skill collections", () => {
+    it("assigns an AI provider and model to an agent and validates it", async () => {
+      const admin = await client("admin@x.test");
+      expect((await admin("/api/ai-providers", { key: "local_llm", label: "Local LLM", endpoint: "http://127.0.0.1:11434/v1",
+        apiKey: "secret", model: "llama3", fallbackModel: "mistral", autoRoute: true, failover: true, isLocal: true, active: true })).status).toBe(201);
+      const dept = (await admin("/api/org")).body.flatMap((l: any) => l.departments).find((d: any) => d.key === "communications");
+      expect((await admin("/api/agents", { title: "Missing provider agent", job: "Test it.", department: dept.key,
+        may: ["draft_document"], ai_provider: "not_a_provider" })).status).toBe(400);
+      expect((await admin("/api/agents", { title: "Local Writer", job: "Write approved updates.", purpose: "Test local routing",
+        department: dept.key, may: ["draft_document"], ai_provider: "local_llm" })).status).toBe(201);
+      let agent = (await admin("/api/agents")).body.find((a: any) => a.title === "Local Writer");
+      expect(agent.ai_provider).toBe("local_llm");
+      expect(agent.ai_model).toBe("llama3");
+      expect(agent.ai_provider_label).toBe("Local LLM");
+      expect(agent.ai_provider_active).toBe(true);
+
+      const edit = (extra: object) => admin(`/api/agents/${agent.id}`, { title: agent.title, job: agent.job, purpose: agent.purpose,
+        department: agent.department, level: agent.level, may: agent.may, sensitive: agent.sensitive, active: agent.active,
+        manager: agent.manager, ...extra });
+      expect((await edit({ ai_provider: "local_llm", ai_model: "llama3:70b" })).status).toBe(200);
+      agent = (await admin("/api/agents")).body.find((a: any) => a.title === "Local Writer");
+      expect(agent.ai_model).toBe("llama3:70b");
+      // Switching back to Office default clears the pinned model.
+      expect((await edit({ ai_provider: "", ai_model: "ignored" })).status).toBe(200);
+      agent = (await admin("/api/agents")).body.find((a: any) => a.title === "Local Writer");
+      expect(agent.ai_provider).toBe("");
+      expect(agent.ai_model).toBe("");
+    });
+
+    it("collects reusable skill collections and protects built-in ones", async () => {
+      const admin = await client("admin@x.test"), staff = await client("staff@x.test");
+      expect((await staff("/api/skill-collections")).status).toBe(403);
+      expect((await staff("/api/skill-collections", { label: "Nope", skills: ["draft_email"] })).status).toBe(403);
+
+      const seeded = (await admin("/api/skill-collections")).body;
+      const builtin = seeded.find((c: any) => c.key === "social_media");
+      expect(builtin.builtin).toBe(true);
+      expect(builtin.skills).toContain("send_telegram");
+      expect(builtin.skills).toContain("send_social");
+
+      expect((await admin("/api/skill-collections", { label: "Launch desk", description: "For launches",
+        skills: ["draft_document", "send_telegram", "send_telegram"] })).status).toBe(201);
+      const list = (await admin("/api/skill-collections")).body;
+      const custom = list.find((c: any) => c.label === "Launch desk");
+      expect(custom.key).toBe("launch-desk");
+      expect(custom.skills).toEqual(["draft_document", "send_telegram"]);
+      expect(custom.builtin).toBe(false);
+
+      // The same label twice gets its own key, so collections never collide.
+      expect((await admin("/api/skill-collections", { label: "Launch desk", skills: ["draft_email"] })).status).toBe(201);
+      const keys = (await admin("/api/skill-collections")).body.filter((c: any) => c.label === "Launch desk").map((c: any) => c.key).sort();
+      expect(keys).toEqual(["launch-desk", "launch-desk-2"]);
+
+      expect((await admin("/api/skill-collections", { label: "Bad skills", skills: ["fly_to_moon"] })).status).toBe(400);
+      expect((await admin("/api/skill-collections", { label: "Empty skills", skills: [] })).status).toBe(400);
+
+      expect((await admin(`/api/skill-collections/${custom.id}`, { label: "Launch desk 2", description: "Updated",
+        skills: ["draft_document", "post_threads"] })).status).toBe(200);
+      const updated = (await admin("/api/skill-collections")).body.find((c: any) => c.id === custom.id);
+      expect(updated.label).toBe("Launch desk 2");
+      expect(updated.skills).toEqual(["draft_document", "post_threads"]);
+
+      expect((await admin(`/api/skill-collections/${builtin.id}`, { label: "Changed", skills: ["delete"] })).status).toBe(409);
+      expect((await admin(`/api/skill-collections/${builtin.id}/delete`, {})).status).toBe(409);
+      expect((await admin(`/api/skill-collections/${custom.id}/delete`, {})).status).toBe(200);
+      expect((await admin(`/api/skill-collections/${custom.id}/delete`, {})).status).toBe(404);
     });
   });
 

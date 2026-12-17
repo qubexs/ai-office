@@ -14,6 +14,7 @@ import { WORKFLOWS } from "./office.js";
 import { levelExists, orgRoutes } from "./org.js";
 import { overviewRoutes } from "./overview.js";
 import { listWorkers, summarizeWorkers } from "./runtime.js";
+import { skillCollectionRoutes } from "./skillCollections.js";
 import { settingsRoutes } from "./settings.js";
 import { extensionRoutes } from "./extensions.js";
 import { aiProviderRoutes } from "./aiProviders.js";
@@ -529,6 +530,7 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", settingsRoutes(db, config));
   app.use("/api", extensionRoutes(db, config));
   app.use("/api", aiProviderRoutes(db, config));
+  app.use("/api", skillCollectionRoutes(db, config));
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);

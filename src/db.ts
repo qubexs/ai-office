@@ -1,6 +1,6 @@
 import sqlite3 from "sqlite3";
 import { open, type Database } from "sqlite";
-import { AGENTS } from "./office.js";
+import { AGENTS, SKILL_COLLECTIONS } from "./office.js";
 
 /** Something you can run SQL on: the database itself, or the open transaction. */
 export interface Conn {
@@ -99,7 +99,12 @@ const SCHEMA = [
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, title TEXT NOT NULL, job TEXT NOT NULL,
     purpose TEXT NOT NULL DEFAULT '', department TEXT NOT NULL, level TEXT NOT NULL DEFAULT '*', may TEXT NOT NULL,
-    sensitive BOOLEAN NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT 1, builtin BOOLEAN NOT NULL DEFAULT 0)`,
+    sensitive BOOLEAN NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT 1, builtin BOOLEAN NOT NULL DEFAULT 0,
+    is_manager BOOLEAN NOT NULL DEFAULT 0, ai_provider TEXT NOT NULL DEFAULT '', ai_model TEXT NOT NULL DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS skill_collections(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', skills TEXT NOT NULL DEFAULT '[]',
+    builtin BOOLEAN NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS whatsapp_messages(message_id TEXT PRIMARY KEY, from_phone TEXT NOT NULL,
     sender_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, case_id INTEGER, received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS worker_nodes(id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL, pid INTEGER,
@@ -155,11 +160,19 @@ export async function migrate(db: Db): Promise<void> {
     await db.run("ALTER TABLE agents ADD COLUMN is_manager BOOLEAN NOT NULL DEFAULT 0");
     await db.run("UPDATE agents SET is_manager=1 WHERE id='lead'");
   }
+  if (!agentColumns.some((c) => c.name === "ai_provider"))
+    await db.run("ALTER TABLE agents ADD COLUMN ai_provider TEXT NOT NULL DEFAULT ''");
+  if (!agentColumns.some((c) => c.name === "ai_model"))
+    await db.run("ALTER TABLE agents ADD COLUMN ai_model TEXT NOT NULL DEFAULT ''");
   const taskColumns = await db.all<{ name: string }>("PRAGMA table_info(tasks)");
   if (!taskColumns.some((c) => c.name === "proposed")) await db.run("ALTER TABLE tasks ADD COLUMN proposed BOOLEAN NOT NULL DEFAULT 0");
   await db.run("INSERT OR IGNORE INTO settings VALUES('stopped','0')");
   await db.run("INSERT OR IGNORE INTO model_prices(model,input_per_million,output_per_million,currency) VALUES('fake-local',0,0,'USD')");
   await db.run("INSERT OR IGNORE INTO model_prices(model,input_per_million,output_per_million,currency) VALUES('fake-cloud',0,0,'USD')");
+
+  for (const collection of SKILL_COLLECTIONS)
+    await db.run("INSERT OR IGNORE INTO skill_collections(key,label,description,skills,builtin) VALUES(?,?,?,?,1)",
+      [collection.key, collection.label, collection.description, JSON.stringify(collection.skills)]);
 
   for (const [name, a] of Object.entries(AGENTS)) {
     await db.run("INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin,is_manager) VALUES(?,?,?,?,?,?,?,1,?)",

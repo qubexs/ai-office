@@ -80,6 +80,29 @@ export const HIRE_TEMPLATES: HireTemplate[] = [
     department: "finance", level: "*", may: ["post_entry"], sensitive: true },
 ];
 
+/** Built-in skill collections offered when hiring or updating an agent. Custom ones are saved in SQLite. */
+export interface SkillCollectionPreset { key: string; label: string; description: string; skills: Kind[] }
+export const SKILL_COLLECTIONS: SkillCollectionPreset[] = [
+  { key: "client_communication", label: "Client communication",
+    description: "Draft and send email, and prepare documents for clients.",
+    skills: ["draft_email", "send_email", "draft_document"] },
+  { key: "social_media", label: "Social media desk",
+    description: "Run Telegram, Threads and any configured social channel with assigned tasks.",
+    skills: ["draft_document", "send_telegram", "post_threads", "send_social", "create_task"] },
+  { key: "documents", label: "Documents & filing",
+    description: "Prepare documents, file paperwork and draft meeting invites.",
+    skills: ["draft_document", "file_document", "draft_invite"] },
+  { key: "sales", label: "Sales follow-up",
+    description: "Keep the CRM current and draft client follow-ups and proposals.",
+    skills: ["update_crm", "draft_email", "draft_document", "create_task"] },
+  { key: "finance", label: "Finance desk",
+    description: "Post accounting entries and make payments, always with human approval.",
+    skills: ["post_entry", "payment", "draft_document"] },
+  { key: "full_office", label: "Full office desk",
+    description: "Every office skill, including sensitive finance work that still needs approval.",
+    skills: [...KINDS] },
+];
+
 export interface Step {
   agent: string; kind: Kind; task: string; reads: string[];
   to?: string; subject?: string; template?: string; output?: "invoice";

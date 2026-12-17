@@ -288,19 +288,36 @@ export function orgRoutes(db: Db, config: Config) {
     purpose: z.string().trim().max(300).default(""),
     department: z.string().max(40), level: level.default("*"),
     may: kinds, sensitive: z.boolean().default(false), active: z.boolean().default(true), manager: z.boolean().default(false),
+    ai_provider: z.string().trim().toLowerCase().max(60).default(""), ai_model: z.string().trim().max(120).default(""),
   });
   async function checkPlace(c: Conn, body: z.infer<typeof agent>) {
     if (!(await rows(c, "SELECT 1 FROM departments WHERE key=?", [body.department])).length) throw new Problem("department not found");
     if (body.level !== "*" && !(await levelExists(c, body.level))) throw new Problem("level not found");
+    if (body.ai_provider) {
+      const [provider] = await rows<{ key: string; model: string }>(c, "SELECT key,model FROM ai_providers WHERE key=?", [body.ai_provider]);
+      if (!provider) throw new Problem("AI provider not found");
+      body.ai_model = body.ai_model || provider.model;
+    } else {
+      body.ai_model = "";
+    }
   }
   const values = (b: z.infer<typeof agent>) => [b.title, b.job, b.purpose, b.department, b.level, JSON.stringify(b.may),
-    b.sensitive || b.may.some((k) => MONEY_KINDS.includes(k)) ? 1 : 0, b.active ? 1 : 0, b.manager ? 1 : 0];
+    b.sensitive || b.may.some((k) => MONEY_KINDS.includes(k)) ? 1 : 0, b.active ? 1 : 0, b.manager ? 1 : 0, b.ai_provider, b.ai_model];
 
   router.get("/agents", async (_req, res) => {
-    const agents = await rows<{ id: string; may: string; sensitive: number; active: number; builtin: number; is_manager: number }>(db, "SELECT * FROM agents ORDER BY department, title");
+    const agents = await rows<{
+      id: string; title: string; job: string; purpose: string; department: string; level: string;
+      may: string; sensitive: number; active: number; builtin: number; is_manager: number;
+      ai_provider: string; ai_model: string; ai_provider_label: string | null; ai_provider_active: number | null;
+    }>(db, `SELECT a.*, p.label ai_provider_label, p.active ai_provider_active
+      FROM agents a LEFT JOIN ai_providers p ON p.key=a.ai_provider
+      ORDER BY a.department, a.title`);
     const trust = await rows<{ agent: string; kind: string; level: string; streak: number }>(db,
       `SELECT agent,kind,level,streak FROM agent_levels WHERE agent IN (${marks(agents)})`, agents.map((a) => a.id));
     res.json(agents.map((a) => ({ ...a, may: json<Kind[]>(a.may), sensitive: Boolean(a.sensitive), active: Boolean(a.active), builtin: Boolean(a.builtin), manager: Boolean(a.is_manager),
+      ai_provider: a.ai_provider ?? "", ai_model: a.ai_model ?? "",
+      ai_provider_label: a.ai_provider_label ?? "",
+      ai_provider_active: a.ai_provider_active == null ? null : Boolean(a.ai_provider_active),
       trust: Object.fromEntries(trust.filter((t) => t.agent === a.id).map((t) => [t.kind, { level: t.level, streak: t.streak }])) })));
   });
   router.post("/agents", async (req, res) => {
@@ -311,7 +328,7 @@ export function orgRoutes(db: Db, config: Config) {
       const base = slug(body.title) || "agent";
       let key = base;
       for (let n = 2; (await rows(c, "SELECT 1 FROM agents WHERE id=?", [key])).length; n++) key = `${base}-${n}`;
-      await exec(c, "INSERT INTO agents(id,title,job,purpose,department,level,may,sensitive,active,is_manager) VALUES(?,?,?,?,?,?,?,?,?,?)", [key, ...values(body)]);
+      await exec(c, "INSERT INTO agents(id,title,job,purpose,department,level,may,sensitive,active,is_manager,ai_provider,ai_model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", [key, ...values(body)]);
       await audit(c, null, user.email, "agent_added", { agent: key, ...body });
     });
     res.status(201).json({ ok: true });
@@ -334,7 +351,7 @@ export function orgRoutes(db: Db, config: Config) {
       // The built-in workflows rely on these agents staying where they are.
       if (old.builtin && (body.department !== old.department || body.level !== old.level))
         throw new Problem("a built-in agent cannot be moved", 409);
-      await exec(c, "UPDATE agents SET title=?, job=?, purpose=?, department=?, level=?, may=?, sensitive=?, active=?, is_manager=? WHERE id=?", [...values(body), req.params.id]);
+      await exec(c, "UPDATE agents SET title=?, job=?, purpose=?, department=?, level=?, may=?, sensitive=?, active=?, is_manager=?, ai_provider=?, ai_model=? WHERE id=?", [...values(body), req.params.id]);
       // New instructions mean the old track record no longer counts.
       if (old.job !== body.job)
         await exec(c, "UPDATE agent_levels SET level='trainee', streak=0, since=datetime('now') WHERE agent=?", [req.params.id]);
