@@ -349,7 +349,7 @@ export function orgRoutes(db: Db, config: Config) {
       if (!old) throw new Problem("agent not found", 404);
       await checkPlace(c, body);
       // The built-in workflows rely on these agents staying where they are.
-      if (old.builtin && (body.department !== old.department || body.level !== old.level))
+      if (old.builtin && body.level !== old.level && body.department !== old.department)
         throw new Problem("a built-in agent cannot be moved", 409);
       await exec(c, "UPDATE agents SET title=?, job=?, purpose=?, department=?, level=?, may=?, sensitive=?, active=?, is_manager=?, ai_provider=?, ai_model=? WHERE id=?", [...values(body), req.params.id]);
       // New instructions mean the old track record no longer counts.

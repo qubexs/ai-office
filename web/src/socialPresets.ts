@@ -11,6 +11,5 @@ export const SOCIAL_PRESETS: SocialPreset[] = [
   { key: "facebook", label: "Facebook", short: "fb", hint: "Use the page feed endpoint or an automation gateway." },
   { key: "blog", label: "Blog", short: "BL", hint: "Any internal or external blog publishing endpoint." },
   { key: "youtube", label: "YouTube", short: "YT", hint: "YouTube community post or video notification gateway." },
-  { key: "discord", label: "Discord", short: "DC", hint: "Discord webhook endpoint for channel notifications." },
-  { key: "slack", label: "Slack", short: "SL", hint: "Slack incoming webhook endpoint." },
+  { key: "telegram", label: "Telegram", short: "TG", hint: "Telegram bot webhook or gateway endpoint." },
 ];

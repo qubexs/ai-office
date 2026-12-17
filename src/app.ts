@@ -20,6 +20,7 @@ import { extensionRoutes } from "./extensions.js";
 import { aiProviderRoutes } from "./aiProviders.js";
 import { authRoutes } from "./sso.js";
 import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
+import { createWhatsAppExtensionRouter } from "./whatsappExtension.js";
 
 const COOKIE = SESSION_COOKIE;
 const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
@@ -536,6 +537,7 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", extensionRoutes(db, config));
   app.use("/api", aiProviderRoutes(db, config));
   app.use("/api", skillCollectionRoutes(db, config));
+   app.use("/api", createWhatsAppExtensionRouter());
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);
