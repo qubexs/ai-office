@@ -364,3 +364,23 @@ label.check { display: flex; align-items: center; gap: 8px; margin: .35rem 0; fo
 .departments .tile span { display: inline; font-size: .8rem; } .departments .tile span + span::before { content: ", "; }
 main { max-width: 1680px; }
 @media (max-width: 900px) { .dept-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* Settings: section tabs, provider cards and shortcut grid */
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 6px; background: #eef1f7; border: 1px solid var(--line); border-radius: 12px; }
+.settings-tab { position: relative; flex: 1 1 150px; display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+.settings-tab strong { color: var(--ink); font-size: .9rem; }
+.settings-tab small { font-weight: 400; font-size: .72rem; color: var(--muted); }
+.settings-tab:hover { background: rgba(255,255,255,.55); }
+.settings-tab.on { background: #fff; border-color: var(--line); color: var(--ink); box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+.settings-tab.on strong { color: var(--accent); }
+.tab-count { position: absolute; top: 8px; right: 8px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: .68rem; font-weight: 600; display: grid; place-items: center; padding: 0 5px; }
+.provider-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fafbfd; display: grid; gap: 8px; align-content: start; }
+.provider-card .card-head { margin: 0; }
+.provider-card .status-line { padding: .45rem 0; }
+.provider-card .hint { margin: 0; font-size: .78rem; }
+.shortcut-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.shortcut { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; color: var(--ink); background: #fafbfd; transition: border-color .15s, box-shadow .15s; }
+.shortcut:hover { border-color: var(--accent); box-shadow: 0 2px 8px rgba(15,23,42,.07); text-decoration: none; }
+.shortcut strong { font-size: .9rem; color: var(--accent); }
+.shortcut small { color: var(--muted); font-size: .76rem; }
+@media (max-width: 720px) { .settings-tab { flex-basis: 130px; } }

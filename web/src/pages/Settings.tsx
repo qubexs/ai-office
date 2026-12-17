@@ -5,6 +5,8 @@ import { SOCIAL_PRESETS as PRESETS } from "../socialPresets";
 import { Modal, Pill, sentence, when } from "../ui";
 import { useData } from "../useList";
 
+type SettingsTab = "ai" | "social" | "integrations" | "general" | "advanced";
+
 function Status({ ok, label }: { ok: boolean; label: string }) {
   return <Pill tone={ok ? "ok" : "idle"}>{label}: {ok ? "ready" : "not set"}</Pill>;
 }
@@ -56,7 +58,16 @@ function ChannelDialog({ channel, preset, onClose, done }: {
   );
 }
 
+const TABS: { key: SettingsTab; label: string; sub: string }[] = [
+  { key: "ai", label: "AI Providers", sub: "Models & prices" },
+  { key: "social", label: "Social Media", sub: "Channels & platforms" },
+  { key: "integrations", label: "Extensions", sub: "Mail, webhook, bots" },
+  { key: "general", label: "General", sub: "Office & sign-in" },
+  { key: "advanced", label: "Advanced", sub: "System & limits" },
+];
+
 export function Settings({ report }: { report: Report }) {
+  const [tab, setTab] = useState<SettingsTab>("ai");
   const [data, reload] = useData<SettingsData>("/settings", report);
   const [dialog, setDialog] = useState<{ channel?: AdminChannel; preset?: (typeof PRESETS)[number] }>();
   const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
@@ -76,127 +87,225 @@ export function Settings({ report }: { report: Report }) {
 
   const { ai, integrations, signIn } = data;
   const models = [...new Set(data.prices.map((p) => p.model))];
+  const connectedChannels = data.channels.filter((c) => c.active).length;
 
   return (
     <>
       <div className="heading">
-        <p className="muted">Integrations, social channels, model prices and sign-in. Secrets stay on the server; this page only shows whether they are set.</p>
+        <p className="muted">Configure AI providers, social platforms, extensions, sign-in and office settings. Secrets stay on the server; this page only shows whether they are set.</p>
         <button onClick={() => void reload()}>Refresh</button>
       </div>
 
-      <div className="columns settings-columns">
-        <section className="card">
-          <div className="card-head"><h3>AI providers</h3><Pill tone={ai.mode === "live" ? "ok" : "warn"}>{sentence(ai.mode)} mode</Pill></div>
-          <div className="status-line">
-            <span>Cloud model</span>
-            <strong>{ai.cloud.model ?? "not set"}</strong>
-            <small>{ai.cloud.host ?? "set CLOUD_URL"} · {ai.cloud.keySet ? "key set" : "no key"}</small>
-          </div>
-          <div className="status-line">
-            <span>Local model (sensitive data)</span>
-            <strong>{ai.local.model ?? "not set"}</strong>
-            <small>{ai.local.host ?? "set LOCAL_URL"} · {ai.local.keySet ? "key set" : "no key"}</small>
-          </div>
-          <p className="hint">Change providers with <code>MODEL_MODE</code>, <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>LOCAL_URL</code> and <code>LOCAL_MODEL</code> in <code>.env</code>, then restart the app and workers. Sensitive work never leaves the local address.</p>
-          <p className="hint">Usage since {ai.usage.firstAt ? when(ai.usage.firstAt) : "the first model call"}: <strong>{ai.usage.calls}</strong> calls. See <a href="#usage">AI usage</a> for tokens and cost.</p>
-        </section>
-
-        <section className="card">
-          <div className="card-head"><h3>Sign-in</h3><Pill tone="info">Password + QR always on</Pill></div>
-          <div className="status-flags">
-            <Status ok label="Password" />
-            <Status ok label="QR approval" />
-            {signIn.oauth.map((p) => <Status key={p.id} ok label={p.label} />)}
-          </div>
-          {!!signIn.oauth.length && (
-            <ul className="callback-list">
-              {signIn.oauth.map((p, i) => <li key={p.id}><strong>{p.label}</strong><code>{signIn.callbacks[i]}</code></li>)}
-            </ul>
-          )}
-          <p className="hint">SSO auto-create is <strong>{signIn.autoCreate ? "on" : "off"}</strong>. Allowed email domains: {signIn.allowedDomains.length ? signIn.allowedDomains.join(", ") : "all"}.</p>
-        </section>
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        {TABS.map((item) => (
+          <button key={item.key} type="button" role="tab" aria-selected={tab === item.key}
+            className={`settings-tab ${tab === item.key ? "on" : ""}`} onClick={() => setTab(item.key)}>
+            <strong>{item.label}</strong>
+            <small>{item.sub}</small>
+            {item.key === "social" && connectedChannels > 0 && <span className="tab-count">{connectedChannels}</span>}
+          </button>
+        ))}
       </div>
 
-      <section className="card table">
-        <div className="card-head">
-          <h3>Social channels</h3>
-          <button className="primary" onClick={() => setDialog({})}>Add channel</button>
-        </div>
-        <p className="hint">Add more platforms whenever you need them. Point a channel at the platform API or your own gateway; the agent sends <code>{`{ text, channel }`}</code> with an optional bearer token. The channel key is the task recipient.</p>
-        <div className="preset-row">
-          {PRESETS.map((preset) => (
-            <button key={preset.key} type="button" onClick={() => setDialog({ preset })}>+ {preset.label}</button>
-          ))}
-        </div>
-        {data.channels.length ? (
-          <div className="channel-list">
-            {data.channels.map((c) => (
-              <div key={c.id} className={`channel ${c.active ? "" : "off"}`}>
-                <div>
-                  <strong>{c.label}</strong>
-                  <small className="agent-id">key: {c.key}</small>
-                  <code className="channel-endpoint">{c.endpoint || "no endpoint yet"}</code>
-                  <small>{c.tokenSet ? `Token saved ${c.tokenHint}` : "No token"}{c.active ? "" : " · switched off"}</small>
-                  {tested[c.id] && <small className={tested[c.id].ok ? "ok-text" : "error"}>{tested[c.id].text}</small>}
+      {tab === "ai" && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <h3>AI providers</h3>
+              <Pill tone={ai.mode === "live" ? "ok" : "warn"}>{sentence(ai.mode)} mode</Pill>
+            </div>
+            <div className="columns settings-columns">
+              <div className="provider-card">
+                <div className="card-head"><h4>Cloud model</h4><Pill tone={ai.cloud.configured ? "ok" : "idle"}>{ai.cloud.configured ? "configured" : "not set"}</Pill></div>
+                <div className="status-line">
+                  <span>Endpoint</span>
+                  <strong>{ai.cloud.host ?? "set CLOUD_URL"}</strong>
+                  <small>Model: {ai.cloud.model ?? "not set"} · {ai.cloud.keySet ? "API key set" : "no API key"}</small>
                 </div>
-                <div className="row">
-                  <button onClick={() => void test(c)}>Test</button>
-                  <button onClick={() => setDialog({ channel: c })}>Edit</button>
-                  <button onClick={() => window.confirm(`Delete the ${c.label} channel?`) &&
-                    api(`/social-channels/${c.id}/delete`, {}).then(() => void reload(), report)}>Delete</button>
-                </div>
+                <p className="hint">Used for general office work. Any OpenAI-compatible endpoint works (LiteLLM, OmniRoute, OpenAI, OpenRouter, Ollama).</p>
               </div>
-            ))}
-          </div>
-        ) : <p className="report-empty">No extra social channel yet. Telegram and Threads work from their own credentials.</p>}
-      </section>
+              <div className="provider-card">
+                <div className="card-head"><h4>Local model (sensitive data)</h4><Pill tone={ai.local.configured ? "ok" : "idle"}>{ai.local.configured ? "configured" : "not set"}</Pill></div>
+                <div className="status-line">
+                  <span>Endpoint</span>
+                  <strong>{ai.local.host ?? "set LOCAL_URL"}</strong>
+                  <small>Model: {ai.local.model ?? "not set"} · {ai.local.keySet ? "API key set" : "no API key"} · Allowed hosts: {ai.local.allowedHosts || "localhost only"}</small>
+                </div>
+                <p className="hint">Sensitive and finance work never leaves this address.</p>
+              </div>
+            </div>
+            <p className="hint" style={{ marginTop: 12 }}>Change providers with <code>MODEL_MODE</code> (currently <strong>{ai.mode}</strong>), <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code> and <code>LOCAL_API_KEY</code> in <code>.env</code>, then restart the app and workers. Set <code>MODEL_MODE=live</code> to stop using the built-in fake model.</p>
+            <p className="hint">Usage since {ai.usage.firstAt ? when(ai.usage.firstAt) : "the first model call"}: <strong>{ai.usage.calls}</strong> calls. Open <a href="#usage">AI usage &amp; cost</a> for tokens and spend.</p>
+          </section>
 
-      <section className="card">
-        <div className="card-head"><h3>Model prices</h3><small className="muted">USD per 1 million tokens</small></div>
-        <p className="hint">Token counts are recorded automatically from every model call. Add the price from your provider so <a href="#usage">AI usage</a> can show the cost. A model with no price is shown at cost 0.</p>
-        {models.length ? (
-          <div className="price-list">
-            {data.prices.map((p) => <PriceRow key={p.model} price={p} report={report} reload={reload} />)}
-          </div>
-        ) : <p className="report-empty">No model has been called yet.</p>}
-        <form className="price-row new-price" onSubmit={(event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const f = new FormData(form);
-          api("/model-prices", { model: f.get("model"), input: f.get("input"), output: f.get("output"), currency: "USD" })
-            .then(() => { form.reset(); reload(); }, report);
-        }}>
-          <label>Model<input name="model" list="model-names" maxLength={120} required placeholder="gpt-4o-mini" /></label>
-          <datalist id="model-names">{models.map((m) => <option key={m} value={m} />)}</datalist>
-          <label>Input $ / 1M<input name="input" type="number" step="0.0001" min="0" required /></label>
-          <label>Output $ / 1M<input name="output" type="number" step="0.0001" min="0" required /></label>
-          <button type="submit" className="primary">Add price</button>
-        </form>
-      </section>
+          <section className="card">
+            <div className="card-head"><h3>Model prices</h3><small className="muted">USD per 1 million tokens</small></div>
+            <p className="hint">Token counts are recorded automatically from every model call. Add the price from your provider so <a href="#usage">AI usage</a> can show the cost. A model with no price is shown at cost 0.</p>
+            {models.length ? (
+              <div className="price-list">
+                {data.prices.map((p) => <PriceRow key={p.model} price={p} report={report} reload={reload} />)}
+              </div>
+            ) : <p className="report-empty">No model has been called yet.</p>}
+            <form className="price-row new-price" onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const f = new FormData(form);
+              api("/model-prices", { model: f.get("model"), input: f.get("input"), output: f.get("output"), currency: "USD" })
+                .then(() => { form.reset(); reload(); }, report);
+            }}>
+              <label>Model<input name="model" list="model-names" maxLength={120} required placeholder="gpt-4o-mini" /></label>
+              <datalist id="model-names">{models.map((m) => <option key={m} value={m} />)}</datalist>
+              <label>Input $ / 1M<input name="input" type="number" step="0.0001" min="0" required /></label>
+              <label>Output $ / 1M<input name="output" type="number" step="0.0001" min="0" required /></label>
+              <button type="submit" className="primary">Add price</button>
+            </form>
+          </section>
+        </>
+      )}
 
-      <div className="columns settings-columns">
-        <section className="card">
-          <div className="card-head"><h3>WhatsApp, Telegram and Threads</h3></div>
-          <div className="status-line"><span>WhatsApp Cloud API</span><strong>{integrations.whatsapp.configured ? "connected" : "recorded only"}</strong>
-            <small>{integrations.whatsapp.phoneNumberId ?? "no phone number id"} · {integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
-          <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "recorded only"}</strong>
-            <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
-          <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "recorded only"}</strong>
-            <small>{integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
-          <p className="hint">Tokens in <code>.env</code> are never shown here. Without credentials the action is recorded and waits for a person, so nothing is sent by accident.</p>
-        </section>
+      {tab === "social" && (
+        <>
+          <section className="card table">
+            <div className="card-head">
+              <h3>Social media channels</h3>
+              <button className="primary" onClick={() => setDialog({})}>Add channel</button>
+            </div>
+            <p className="hint">Add more platforms whenever you need them. Point a channel at the platform API or your own gateway; the agent sends <code>{`{ text, channel }`}</code> with an optional bearer token. The channel key is the task recipient.</p>
+            <div className="preset-row">
+              {PRESETS.map((preset) => (
+                <button key={preset.key} type="button" onClick={() => setDialog({ preset })}>+ {preset.label}</button>
+              ))}
+            </div>
+            {data.channels.length ? (
+              <div className="channel-list">
+                {data.channels.map((c) => (
+                  <div key={c.id} className={`channel ${c.active ? "" : "off"}`}>
+                    <div>
+                      <strong>{c.label}</strong>
+                      <small className="agent-id">key: {c.key}</small>
+                      <code className="channel-endpoint">{c.endpoint || "no endpoint yet"}</code>
+                      <small>{c.tokenSet ? `Token saved ${c.tokenHint}` : "No token"}{c.active ? "" : " · switched off"}</small>
+                      {tested[c.id] && <small className={tested[c.id].ok ? "ok-text" : "error"}>{tested[c.id].text}</small>}
+                    </div>
+                    <div className="row">
+                      <button onClick={() => void test(c)}>Test</button>
+                      <button onClick={() => setDialog({ channel: c })}>Edit</button>
+                      <button onClick={() => window.confirm(`Delete the ${c.label} channel?`) &&
+                        api(`/social-channels/${c.id}/delete`, {}).then(() => void reload(), report)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="report-empty">No extra social channel yet. Add one above or use the built-in WhatsApp, Telegram and Threads connectors.</p>}
+          </section>
 
-        <section className="card">
-          <div className="card-head"><h3>Mail and webhook</h3></div>
-          <div className="status-line"><span>Mail provider</span><strong>{sentence(integrations.mail.provider)}</strong>
-            <small>{integrations.mail.provider === "gmail" ? (integrations.mail.gmailReady ? "Google credentials ready" : "Google credentials incomplete") :
-              integrations.mail.provider === "outlook" ? (integrations.mail.outlookReady ? "Microsoft credentials ready" : "Microsoft credentials incomplete") : "drafts are recorded only"}</small></div>
-          <div className="status-line"><span>Webhook</span><strong>{integrations.webhook.configured ? integrations.webhook.host : "not connected"}</strong>
-            <small>{integrations.webhook.secretSet ? "signing secret set" : "set WEBHOOK_SECRET"}</small></div>
-          <p className="hint">Everything else (CRM, accounting, calendar, sending) goes to <code>WEBHOOK_URL</code> with an HMAC signature and an idempotency key.</p>
-          <p className="hint">Environment: <strong>{data.app.environment}</strong> · {data.app.database} · <code>{data.app.origin}</code></p>
-        </section>
-      </div>
+          <section className="card">
+            <div className="card-head"><h3>Built-in social connectors</h3><a href="#social">Open Social media hub →</a></div>
+            <div className="columns settings-columns">
+              <div className="provider-card">
+                <div className="card-head"><h4>WhatsApp Cloud API</h4><Pill tone={integrations.whatsapp.configured ? "ok" : "idle"}>{integrations.whatsapp.configured ? "connected" : "recorded only"}</Pill></div>
+                <div className="status-line"><span>Phone number ID</span><strong>{integrations.whatsapp.phoneNumberId ?? "not set"}</strong>
+                  <small>{integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
+                <p className="hint">Webhook: <code>/api/webhooks/whatsapp</code>. Uses <code>WHATSAPP_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, <code>WHATSAPP_VERIFY_TOKEN</code> and <code>WHATSAPP_APP_SECRET</code>.</p>
+              </div>
+              <div className="provider-card">
+                <div className="card-head"><h4>Telegram &amp; Threads</h4><Pill tone={integrations.telegram.configured || integrations.threads.configured ? "ok" : "idle"}>
+                  {integrations.telegram.configured || integrations.threads.configured ? "partly connected" : "recorded only"}</Pill></div>
+                <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "not set"}</strong>
+                  <small>{integrations.telegram.botTokenSet ? "TELEGRAM_BOT_TOKEN set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
+                <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "not set"}</strong>
+                  <small>User: {integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {tab === "integrations" && (
+        <div className="columns settings-columns">
+          <section className="card">
+            <div className="card-head"><h3>WhatsApp, Telegram and Threads</h3></div>
+            <div className="status-line"><span>WhatsApp Cloud API</span><strong>{integrations.whatsapp.configured ? "connected" : "recorded only"}</strong>
+              <small>{integrations.whatsapp.phoneNumberId ?? "no phone number id"} · {integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
+            <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "recorded only"}</strong>
+              <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
+            <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "recorded only"}</strong>
+              <small>{integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
+            <p className="hint">Tokens in <code>.env</code> are never shown here. Without credentials the action is recorded and waits for a person, so nothing is sent by accident.</p>
+          </section>
+
+          <section className="card">
+            <div className="card-head"><h3>Mail, webhook and extensions</h3></div>
+            <div className="status-line"><span>Mail provider</span><strong>{sentence(integrations.mail.provider)}</strong>
+              <small>{integrations.mail.provider === "gmail" ? (integrations.mail.gmailReady ? "Google credentials ready" : "Google credentials incomplete") :
+                integrations.mail.provider === "outlook" ? (integrations.mail.outlookReady ? "Microsoft credentials ready" : "Microsoft credentials incomplete") : "drafts are recorded only"}</small></div>
+            <div className="status-line"><span>Webhook</span><strong>{integrations.webhook.configured ? integrations.webhook.host : "not connected"}</strong>
+              <small>{integrations.webhook.secretSet ? "signing secret set" : "set WEBHOOK_SECRET"}</small></div>
+            <p className="hint">Everything else (CRM, accounting, calendar, sending) goes to <code>WEBHOOK_URL</code> with an HMAC signature and an idempotency key.</p>
+            <p className="hint">Custom social channel endpoints are managed in the <button type="button" className="link-btn" onClick={() => setTab("social")}>Social Media tab</button>.</p>
+          </section>
+        </div>
+      )}
+
+      {tab === "general" && (
+        <div className="columns settings-columns">
+          <section className="card">
+            <div className="card-head"><h3>Office</h3><Pill tone="info">{data.app.environment}</Pill></div>
+            <div className="status-line"><span>App origin</span><strong><code>{data.app.origin}</code></strong>
+              <small>OAuth redirect URLs, QR links and webhooks are built from this address.</small></div>
+            <div className="status-line"><span>Database</span><strong>{data.app.database}</strong>
+              <small>SQLite file configured by <code>DATABASE_URL</code> in <code>.env</code>.</small></div>
+            <div className="status-line"><span>Agent status</span><strong>{ai.usage.calls} model calls so far</strong>
+              <small>Stop or resume all agents from the top bar. See <a href="#runtime">Runtime &amp; nodes</a> for workers.</small></div>
+          </section>
+
+          <section className="card">
+            <div className="card-head"><h3>Sign-in</h3><Pill tone="info">Password + QR always on</Pill></div>
+            <div className="status-flags">
+              <Status ok label="Password" />
+              <Status ok label="QR approval" />
+              {signIn.oauth.map((p) => <Status key={p.id} ok label={p.label} />)}
+            </div>
+            {!!signIn.oauth.length ? (
+              <ul className="callback-list">
+                {signIn.oauth.map((p, i) => <li key={p.id}><strong>{p.label}</strong><code>{signIn.callbacks[i]}</code></li>)}
+              </ul>
+            ) : <p className="hint">Google, Microsoft and generic OIDC providers can be enabled with <code>GOOGLE_CLIENT_ID/SECRET</code>, <code>MS_CLIENT_ID/SECRET/TENANT_ID</code> or <code>OIDC_ISSUER/CLIENT_ID/CLIENT_SECRET</code>.</p>}
+            <p className="hint">SSO auto-create is <strong>{signIn.autoCreate ? "on" : "off"}</strong>. Allowed email domains: {signIn.allowedDomains.length ? signIn.allowedDomains.join(", ") : "all"}.</p>
+          </section>
+        </div>
+      )}
+
+      {tab === "advanced" && (
+        <>
+          <section className="card">
+            <div className="card-head"><h3>System shortcuts</h3></div>
+            <div className="shortcut-grid">
+              <a className="shortcut" href="#usage"><strong>AI usage &amp; cost</strong><small>Tokens, calls, cost by model and agent</small></a>
+              <a className="shortcut" href="#runtime"><strong>Runtime &amp; nodes</strong><small>Worker nodes, queues and agent progress</small></a>
+              <a className="shortcut" href="#approvals"><strong>Approvals</strong><small>Pending actions waiting for a person</small></a>
+              <a className="shortcut" href="#problems"><strong>Problems</strong><small>Blocked or failed actions</small></a>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-head"><h3>Configuration reference</h3><small className="muted">Read from <code>.env</code> on server start</small></div>
+            <p className="hint">Secrets are never shown in the browser. Change values in <code>.env</code>, then restart <code>npm start</code> and <code>npm run worker</code>. Run <code>npm run migrate</code> after upgrading.</p>
+            <div className="table">
+              <table>
+                <thead><tr><th>Group</th><th>Variables</th><th>Purpose</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>AI models</strong></td><td><code>MODEL_MODE</code>, <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code>, <code>LOCAL_API_KEY</code></td><td>Cloud and local model providers. Set <code>MODEL_MODE=live</code> for real models.</td></tr>
+                  <tr><td><strong>Social &amp; bots</strong></td><td><code>WHATSAPP_*</code>, <code>TELEGRAM_BOT_TOKEN</code>, <code>THREADS_ACCESS_TOKEN</code>, <code>THREADS_USER_ID</code></td><td>Built-in WhatsApp, Telegram and Threads connectors. Custom channels live in Settings → Social Media.</td></tr>
+                  <tr><td><strong>Extensions</strong></td><td><code>WEBHOOK_URL</code>, <code>WEBHOOK_SECRET</code>, <code>MAIL_PROVIDER</code>, <code>GMAIL_*</code>, <code>OUTLOOK_*</code></td><td>Webhook gateway for CRM, accounting and sending; email drafts.</td></tr>
+                  <tr><td><strong>Sign-in</strong></td><td><code>GOOGLE_CLIENT_ID/SECRET</code>, <code>MS_*</code>, <code>OIDC_*</code>, <code>SSO_AUTO_CREATE</code>, <code>OAUTH_ALLOWED_DOMAINS</code></td><td>OAuth/SSO providers. Password and QR always work.</td></tr>
+                  <tr><td><strong>Workers</strong></td><td><code>WORKER_NAME</code>, <code>WORKER_DEPARTMENT</code>, <code>WORKER_FLOOR</code></td><td>Run dedicated worker nodes per department or a wildcard worker.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
 
       {dialog && <ChannelDialog channel={dialog.channel} preset={dialog.preset}
         onClose={() => setDialog(undefined)} done={() => { setDialog(undefined); void reload(); }} />}
