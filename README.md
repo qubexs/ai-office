@@ -47,6 +47,24 @@ The Runtime & nodes page shows every worker node, its heartbeat, current agent/t
 queue/agent progress by department and location. To add another dedicated department worker, copy a worker
 service in `docker-compose.yml` and change `WORKER_NAME` / `WORKER_DEPARTMENT`.
 
+## Split worker nodes by department (or social medium) without Docker
+
+When running without Docker, you can run multiple independent background workers alongside the web app, each configured to handle specific departments or social media tasks by setting environment variables:
+
+    # Terminal 1: Web server
+    npm start
+
+    # Terminal 2: Communications & Social media worker
+    set WORKER_NAME=comms-node && set WORKER_DEPARTMENT=communications && npm run worker
+
+    # Terminal 3: Finance worker (sensitive local model only)
+    set WORKER_NAME=finance-node && set WORKER_DEPARTMENT=finance && npm run worker
+
+    # Terminal 4: Wildcard fallback worker for everything else
+    set WORKER_NAME=general-node && set WORKER_DEPARTMENT=* && npm run worker
+
+Each worker node maintains its own heartbeat, logs, and live state viewable on the **Runtime & nodes** page.
+
 ## Users and hiring agents
 
 Roles: `admin`, `approver`, `staff`. Departments: any key created in the Building/Agents pages, or `*` for all.
