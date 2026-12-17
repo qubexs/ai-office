@@ -234,6 +234,22 @@ label.check { display: flex; align-items: center; gap: 8px; margin: .35rem 0; fo
 .who .purpose { margin: 0 0 4px; font-weight: 500; color: var(--ink); font-size: .84rem; }
 .who .purpose::before { content: "Purpose · "; color: var(--muted); font-weight: 400; }
 
+/* Social media hub: platform tabs and inline medium setup */
+.sm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 18px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.sm-tab { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: #f5f7fb; color: var(--muted); border-radius: 999px; padding: .38rem .82rem; font-size: .84rem; font-weight: 500; }
+.sm-tab:hover { border-color: #c4cddd; color: var(--ink); }
+.sm-tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sm-tab.sm-add { background: transparent; border: 1px dashed #b6c2da; color: var(--accent); }
+.sm-tab.sm-add:hover { background: #eef2ff; border-style: solid; }
+.sm-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.sm-dot.ok { background: #1b9d68; } .sm-dot.idle { background: #b9c3d3; }
+.sm-tab.on .sm-dot { background: #fff; }
+.medium-setup { display: grid; gap: 10px; margin-top: 12px; max-width: 760px; }
+.medium-setup .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.medium-setup label { margin: 0; }
+.medium-setup .row { align-items: center; flex-wrap: wrap; margin-top: 2px; }
+@media (max-width: 720px) { .medium-setup .pair { grid-template-columns: 1fr; } }
+
 /* Sign-in: password, QR pairing and OAuth/OIDC */
 .auth-card { width: min(420px, calc(100vw - 32px)); display: grid; gap: 14px; }
 .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }

@@ -1,12 +1,56 @@
 import { useState, type FormEvent } from "react";
 import { api, type AdminChannel, type Level, type Me, type WhatsAppData } from "../api";
 import type { Report } from "../App";
+import { SOCIAL_PRESETS, type SocialPreset } from "../socialPresets";
 import { Empty, Modal, Pill, sentence, when } from "../ui";
 import { useData, useList } from "../useList";
 import { TONE } from "./Dashboard";
 
 function ConfigFlag({ ok, label }: { ok: boolean; label: string }) {
   return <Pill tone={ok ? "ok" : "idle"}>{label}: {ok ? "configured" : "not set"}</Pill>;
+}
+
+function MediumSetup({ preset, report, done }: { preset: SocialPreset; report: Report; done: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      await api("/social-channels", {
+        key: preset.key,
+        label: f.get("label"),
+        endpoint: f.get("endpoint"),
+        token: f.get("token"),
+        active: true,
+      });
+      done();
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h3>{preset.label}</h3>
+        <Pill tone="idle">Not configured yet</Pill>
+      </div>
+      <p className="hint">{preset.hint} Once saved, {preset.label} becomes an active channel your media agents can publish to.</p>
+      <form className="medium-setup" onSubmit={submit}>
+        <div className="pair">
+          <label>Display name<input name="label" defaultValue={preset.label} maxLength={80} required /></label>
+          <label>Bearer token (optional)<input name="token" type="password" maxLength={4000} autoComplete="new-password" placeholder="API token or webhook secret" /></label>
+        </div>
+        <label>POST endpoint URL<input name="endpoint" maxLength={500} placeholder={`https://api.example.com/${preset.key}/post`} /></label>
+        <div className="row">
+          <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : `Save & activate ${preset.label}`}</button>
+          <span className="hint">Key: <code>{preset.key}</code> · you can edit it later in Settings → Social channels.</span>
+        </div>
+      </form>
+    </section>
+  );
 }
 
 export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; report: Report }) {
@@ -53,24 +97,43 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   }
 
   const list = channels ?? [];
+  // Default media tabs are always present; any extra channel added in Settings appears after them.
+  const media: { key: string; label: string; short: string; channel?: AdminChannel }[] = [
+    ...SOCIAL_PRESETS.map((p) => ({ key: p.key, label: p.label, short: p.short, channel: list.find((c) => c.key === p.key) })),
+    ...list.filter((c) => !SOCIAL_PRESETS.some((p) => p.key === c.key))
+      .map((c) => ({ key: c.key, label: c.label, short: c.label.slice(0, 2).toUpperCase(), channel: c })),
+  ];
+  const builtin = [
+    { key: "whatsapp", label: "WhatsApp" }, { key: "telegram", label: "Telegram" }, { key: "threads", label: "Threads" },
+  ];
+  const activeChannel = list.find((c) => c.key === activeTab);
+  const activePreset = SOCIAL_PRESETS.find((p) => p.key === activeTab);
 
   return (
     <>
       <div className="live-strip">
         <span className="live-dot" />
         <strong>Social media relationship hub is live</strong>
-        <small>Refreshes every 5 seconds · unified operations across WhatsApp, Telegram, Threads and all custom channels</small>
+        <small>Refreshes every 5 seconds · WhatsApp, Telegram, Threads and every connected social platform</small>
         <button type="button" onClick={() => void load()}>Refresh now</button>
       </div>
 
-      <div className="auth-tabs" role="tablist" style={{ margin: "16px 0", maxWidth: "860px", gridTemplateColumns: `repeat(${4 + list.length}, 1px minmax(0, 1fr))` }}>
-        <button type="button" role="tab" aria-selected={activeTab === "whatsapp"} className={activeTab === "whatsapp" ? "on" : ""} onClick={() => setActiveTab("whatsapp")}>WhatsApp</button>
-        <button type="button" role="tab" aria-selected={activeTab === "telegram"} className={activeTab === "telegram" ? "on" : ""} onClick={() => setActiveTab("telegram")}>Telegram</button>
-        <button type="button" role="tab" aria-selected={activeTab === "threads"} className={activeTab === "threads" ? "on" : ""} onClick={() => setActiveTab("threads")}>Threads</button>
-        {list.map((c) => (
-          <button key={c.key} type="button" role="tab" aria-selected={activeTab === c.key} className={activeTab === c.key ? "on" : ""} onClick={() => setActiveTab(c.key)}>{c.label}</button>
+      <div className="sm-tabs" role="tablist" aria-label="Social media platforms">
+        {builtin.map((t) => (
+          <button key={t.key} type="button" role="tab" aria-selected={activeTab === t.key}
+            className={`sm-tab ${activeTab === t.key ? "on" : ""}`} onClick={() => setActiveTab(t.key)}>
+            <i className={`sm-dot ${t.key === "whatsapp" ? (ready ? "ok" : "idle") : (data.actions.some((a) => a.kind === (t.key === "telegram" ? "send_telegram" : "post_threads")) ? "ok" : "idle")}`} />
+            {t.label}
+          </button>
         ))}
-        <button type="button" className="primary" style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }} onClick={() => setAddingChannel(true)}>+ Add Medium</button>
+        {media.map((m) => (
+          <button key={m.key} type="button" role="tab" aria-selected={activeTab === m.key}
+            className={`sm-tab ${activeTab === m.key ? "on" : ""}`} onClick={() => setActiveTab(m.key)}>
+            <i className={`sm-dot ${m.channel?.active ? "ok" : "idle"}`} />
+            {m.label}
+          </button>
+        ))}
+        <button type="button" className="sm-tab sm-add" onClick={() => setAddingChannel(true)}>+ Add medium</button>
       </div>
 
       {activeTab === "whatsapp" && (
@@ -159,7 +222,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         <section className="card">
           <div className="card-head">
             <h3>Telegram media relationship</h3>
-            <Pill tone="info">Bot API connected</Pill>
+            <Pill tone="info">Bot API</Pill>
           </div>
           <p className="hint">Monitor Telegram channels and groups, build media contacts and send approved updates through your bot.</p>
           <div className="status-line" style={{ margin: "14px 0" }}>
@@ -175,7 +238,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         <section className="card">
           <div className="card-head">
             <h3>Threads media relationship</h3>
-            <Pill tone="info">Threads API connected</Pill>
+            <Pill tone="info">Threads API</Pill>
           </div>
           <p className="hint">Engage media accounts on Threads, draft media posts and publish approved updates automatically.</p>
           <div className="status-line" style={{ margin: "14px 0" }}>
@@ -187,32 +250,40 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         </section>
       )}
 
-      {channels?.find((c) => c.key === activeTab) && (() => {
-        const c = channels.find((item) => item.key === activeTab)!;
-        const res = tested[c.id];
-        return (
-          <section className="card">
-            <div className="card-head">
-              <h3>{c.label} Media Gateway</h3>
-              <Pill tone={c.active ? "ok" : "warn"}>{c.active ? "Active" : "Inactive"}</Pill>
-            </div>
-            <div className="endpoint-box" style={{ margin: "12px 0" }}>
-              <span>Publishing Endpoint URL</span>
-              <code>{c.endpoint || "Not configured"}</code>
-              <small>Key: <code>{c.key}</code> · {c.tokenSet ? "Bearer token saved" : "No token set"}</small>
-            </div>
-            {res && <p className={res.ok ? "ok-text" : "error"} style={{ margin: "8px 0" }}>{res.text}</p>}
-            <div className="row" style={{ marginTop: "12px" }}>
-              <button className="primary" onClick={() => void testChannel(c)}>Test Connection</button>
-              <button onClick={() => { location.hash = "settings"; }}>Edit in Settings</button>
-            </div>
-            <p className="hint" style={{ marginTop: "14px" }}>Agents can send approved posts directly to this {c.label} channel by picking recipient <code>{c.key}</code> when assigned tasks.</p>
-          </section>
-        );
-      })()}
+      {activeChannel && (
+        <section className="card">
+          <div className="card-head">
+            <h3>{activeChannel.label}</h3>
+            <Pill tone={activeChannel.active ? "ok" : "warn"}>{activeChannel.active ? "Active" : "Inactive"}</Pill>
+          </div>
+          <div className="endpoint-box" style={{ margin: "12px 0" }}>
+            <span>Publishing Endpoint URL</span>
+            <code>{activeChannel.endpoint || "Not configured"}</code>
+            <small>Key: <code>{activeChannel.key}</code> · {activeChannel.tokenSet ? "Bearer token saved" : "No token set"}</small>
+          </div>
+          {tested[activeChannel.id] && (
+            <p className={tested[activeChannel.id].ok ? "ok-text" : "error"} style={{ margin: "8px 0" }}>{tested[activeChannel.id].text}</p>
+          )}
+          <div className="row" style={{ marginTop: "12px" }}>
+            <button className="primary" onClick={() => void testChannel(activeChannel)}>Test connection</button>
+            {me.role === "admin" && <button onClick={() => { location.hash = "settings"; }}>Edit in Settings</button>}
+          </div>
+          <p className="hint" style={{ marginTop: "14px" }}>Agents can publish approved posts to this {activeChannel.label} channel by picking recipient <code>{activeChannel.key}</code> when assigned tasks.</p>
+        </section>
+      )}
+
+      {!activeChannel && activePreset && me.role === "admin" && (
+        <MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />
+      )}
+      {!activeChannel && activePreset && me.role !== "admin" && (
+        <section className="card">
+          <div className="card-head"><h3>{activePreset.label}</h3><Pill tone="idle">Not configured yet</Pill></div>
+          <p className="hint">{activePreset.hint} Ask an administrator to connect {activePreset.label} in Settings → Social channels.</p>
+        </section>
+      )}
 
       <section className="card table" style={{ marginTop: "24px" }}>
-        <div className="report-head"><h3>Recent Social Media Agent Actions</h3><span className="muted">{data.actions.length} recent</span></div>
+        <div className="report-head"><h3>Recent social media agent actions</h3><span className="muted">{data.actions.length} recent</span></div>
         {data.actions.length ? (
           <table>
             <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
