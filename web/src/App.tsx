@@ -84,6 +84,12 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
   const [first, levelCode, projectId] = useHash();
   const page: Page = first && first in PAGES ? (first as Page) : "building";
   const [error, setError] = useState("");
+  const [dark, setDark] = useState(() => localStorage.getItem("ai_office_dark") === "1");
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    localStorage.setItem("ai_office_dark", dark ? "1" : "0");
+  }, [dark]);
   const report: Report = useCallback((e) => {
     setError(sentence(e instanceof Error ? e.message : String(e)));
     reload();
@@ -134,6 +140,9 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
         <header className="topbar">
           <h1>{PAGES[page]}</h1>
           <div className="status">
+            <button type="button" className="theme-toggle" onClick={() => setDark((d) => !d)} title={dark ? "Switch to day theme" : "Switch to night theme"}>
+              {dark ? "☀️ Day" : "🌙 Night"}
+            </button>
             <span className={`dot ${me.stopped ? "off" : ""}`} />{me.stopped ? "Agents stopped" : "Agents running"}
             {me.role === "admin" && (
               <button className={me.stopped ? "primary" : "danger"} onClick={() => api("/stop", { stopped: !me.stopped }).then(reload, report)}>

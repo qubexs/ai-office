@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import type { DashboardData, Level } from "../api";
 import type { Page, Report } from "../App";
 import { Empty, kindName, Pill, sentence, when, WORKER_STATES } from "../ui";
@@ -15,6 +15,7 @@ function Bar({ value, total, tone = "ok" }: { value: number; total: number; tone
 
 export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; report: Report; onNavigate: (page: Page) => void }) {
   const [data] = useData<DashboardData>("/dashboard", report);
+  const [moneyOpen, setMoneyOpen] = useState(false);
   if (!data) return <p>Loading dashboard…</p>;
   const total = data.summary.queued + data.summary.running + data.summary.done + data.summary.failed;
   const completion = total ? Math.round((data.summary.done / total) * 100) : 0;
@@ -78,9 +79,34 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
         </div>
       </section>
 
-      <section className="card money-card">
-        <div className="card-head"><h3>Current $ flow</h3>{money && <button type="button" className="link-btn" onClick={() => onNavigate("accounting")}>Accounting →</button>}</div>
-        {money ? <>
+      <section className="card money-card-compact" onClick={() => money && setMoneyOpen(true)} title="Click to view full visual live money flow">
+        <div className="card-head">
+          <h3>Current $ flow</h3>
+          <span className="link-btn">View full →</span>
+        </div>
+        {money ? (
+          <div className="money-compact-body">
+            <div>
+              <span>Net cash flow</span>
+              <strong className={money.netFlow >= 0 ? "amount-in" : "amount-out"}>{usd(money.netFlow)}</strong>
+            </div>
+            <div className="flow-mini-track">
+              <i className="flow-in" style={{ width: `${Math.min(100, (money.inflow / Math.max(1, money.inflow + money.outflow)) * 100)}%` }} title="Inflow" />
+              <i className="flow-out" style={{ width: `${Math.min(100, (money.outflow / Math.max(1, money.inflow + money.outflow)) * 100)}%` }} title="Outflow" />
+            </div>
+            <small>{money.inflowCount} inflow · {money.outflowCount} outflow · {usd(money.pendingTotal)} pending</small>
+          </div>
+        ) : <Empty title="Finance view only">Visible to admin &amp; finance.</Empty>}
+      </section>
+    </div>
+
+    {moneyOpen && money && (
+      <div className="modal-backdrop" onClick={() => setMoneyOpen(false)}>
+        <div className="modal-card money-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="card-head">
+            <h3>Live $ Flow &amp; Financial Intelligence</h3>
+            <button type="button" onClick={() => setMoneyOpen(false)}>✕</button>
+          </div>
           <div className="money-hero">
             <div><span>Net cash flow</span><strong className={money.netFlow >= 0 ? "amount-in" : "amount-out"}>{usd(money.netFlow)}</strong></div>
             <div className="money-pair">
@@ -99,9 +125,12 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
             <div><span>Blocked / failed value</span><strong>{usd(money.problemsAmount)}</strong></div>
           </div>
           <MoneyTrend data={money} />
-        </> : <Empty title="Finance view only">Money flow is visible to admin and finance users.</Empty>}
-      </section>
-    </div>
+          <div className="dialog-actions" style={{ marginTop: 16 }}>
+            <button type="button" className="primary" onClick={() => { setMoneyOpen(false); onNavigate("accounting"); }}>Open full Accounting page →</button>
+          </div>
+        </div>
+      </div>
+    )}
 
     <section className="card node-panel">
       <div className="card-head">

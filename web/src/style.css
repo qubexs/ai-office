@@ -392,7 +392,40 @@ dialog { max-height: calc(100vh - 32px); overflow-y: auto; }
 .event-chip { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #eef1f7; border: 1px solid var(--line); font-size: .7rem; color: var(--ink); }
 .ext-config { display: block; margin-top: 3px; padding: 4px 7px; border-radius: 6px; background: #f5f7fb; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
 
-/* Agent setup: tabbed Hire/Manage dialog, AI provider picker and reusable skill collections. */
+/* Dashboard enhancements: Day/Night theme, compact money card, visual background runner view */
+:root.dark {
+  color-scheme: dark;
+  --ink: #f1f5f9; --muted: #94a3b8; --paper: #0b1329; --line: #1e293b; --nav: #070d1d; --accent: #4361ee;
+}
+:root.dark body { background: var(--paper); color: var(--ink); }
+:root.dark .card, :root.dark .topbar, :root.dark .modal-card, :root.dark button:not(.primary), :root.dark input, :root.dark textarea, :root.dark select {
+  background: #111b33; border-color: #233254; color: var(--ink);
+}
+:root.dark th { background: #14213d; }
+:root.dark .sidebar nav a:hover { background: #18284c; }
+:root.dark .sidebar nav a[aria-current] { background: #1e3260; }
+:root.dark .live-strip { background: #112244; border-color: #1e3a8a; color: #93c5fd; }
+:root.dark .live-strip small { color: #60a5fa; }
+:root.dark .dash-node { background: #111b33; border-color: #233254; }
+:root.dark .dash-node-job { background: #172554; border-color: #1e3a8a; color: #bfdbfe; }
+:root.dark .modal-backdrop { background: rgba(3, 7, 18, 0.75); }
+
+.theme-toggle { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem; font-size: .8rem; cursor: pointer; color: var(--ink); }
+.theme-toggle:hover { border-color: var(--accent); }
+
+.money-card-compact { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.money-card-compact:hover { border-color: var(--accent); box-shadow: 0 2px 10px rgba(39, 71, 214, 0.12); }
+.money-compact-body { display: grid; gap: 6px; }
+.money-compact-body > div { display: flex; justify-content: space-between; align-items: baseline; }
+.money-compact-body span { font-size: .78rem; color: var(--muted); }
+.money-compact-body strong { font-size: 1.35rem; letter-spacing: -.02em; }
+.flow-mini-track { display: flex; height: 8px; background: #e8ecf4; border-radius: 99px; overflow: hidden; gap: 2px; }
+.flow-mini-track i { display: block; height: 100%; border-radius: 99px; }
+
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5); display: grid; place-items: center; z-index: 100; padding: 16px; }
+.modal-card { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(640px, calc(100vw - 24px)); box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); display: grid; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.modal-card .card-head { margin: 0; }
+.modal-card .card-head button { border: 0; background: transparent; font-size: 1.2rem; color: var(--muted); padding: 0 4px; }
 dialog:has(.dialog-tabs) { width: min(680px, calc(100vw - 24px)); }
 .dialog-tabs { display: flex; gap: 6px; margin: 0 0 14px; padding: 6px; background: #eef1f7; border: 1px solid var(--line); border-radius: 12px; }
 .dialog-tab { flex: 1 1 160px; display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 400; white-space: normal; }
