@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { api, type Agent, type Department, type Level, type Me, type Project, type SocialChannel, type Task } from "../api";
+import { useEffect, useState } from "react";
+import { api, type Agent, type Department, type Level, type LogEntry, type Me, type Project, type SocialChannel, type Task } from "../api";
 import type { Report } from "../App";
 import { DeptPanel } from "./DeptPanel";
-import { Empty, hue, KIND_NAMES, kindName, Modal, Pill, sentence } from "../ui";
+import { Empty, hue, KIND_NAMES, kindName, Modal, Pill, sentence, when } from "../ui";
 import { useList } from "../useList";
 
 const STATUS: Record<string, [string, string]> = { planned: ["Planned", "idle"], active: ["Active", "info"], on_hold: ["On hold", "warn"], done: ["Done", "ok"] };
@@ -201,6 +201,7 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
   const [tasks, reload] = useList<Task>(`/projects/${project.id}/tasks`, report);
   const [agents] = useList<Agent>("/agents", report);
   const [adding, setAdding] = useState(false);
+  const [inspecting, setInspecting] = useState<Task>();
   const [busy, setBusy] = useState("");
   const team = agents?.filter((a) => a.active && a.department === project.department && (a.level === "*" || a.level === level.code)
     && a.may.some((k) => TASK_KINDS.includes(k)));
@@ -263,7 +264,10 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
                       <td>{t.agent_title ?? t.agent}</td>
                       <td>{label === "Needs approval" ? <a href="#approvals"><Pill tone={tone}>{label}</Pill></a>
                         : label === "Blocked" || label === "Failed" ? <a href="#problems"><Pill tone={tone}>{label}</Pill></a> : <Pill tone={tone}>{label}</Pill>}</td>
-                      <td className="end">{t.case_id ? <small>Case {t.case_id}</small> : <div className="row">
+                      <td className="end">{t.case_id ? <div className="row">
+                        <button onClick={() => setInspecting(t)}>View result</button>
+                        <small>Case {t.case_id}</small>
+                      </div> : <div className="row">
                         {t.proposed && me.role !== "staff"
                           ? <button className="primary" onClick={() => act(`/tasks/${t.id}/accept`)}>Accept</button>
                           : <button className="primary" disabled={!!t.proposed} onClick={() => act(`/tasks/${t.id}/run`)}>Give to agent</button>}
@@ -278,6 +282,79 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
         ) : <Empty title="No tasks yet">Add a task, pick the agent, then give it to them.</Empty>}
       </section>
       {adding && team && <TaskDialog team={team} project={project} onClose={() => setAdding(false)} done={update} report={report} />}
+      {inspecting && <TaskResult task={inspecting} onClose={() => setInspecting(undefined)} report={report} />}
+    </div>
+  );
+}
+
+interface ProducedDetail {
+  kind?: string; model?: string; status?: string; problems?: string[];
+  payload?: { to?: string; subject?: string; body?: string; vendor?: string; invoice_no?: string; po?: string; amount?: number; [key: string]: unknown };
+}
+
+function TaskResult({ task, onClose, report }: { task: Task; onClose: () => void; report: Report }) {
+  const [entries, setEntries] = useState<LogEntry[]>();
+  useEffect(() => {
+    let alive = true;
+    api<LogEntry[]>(`/cases/${task.case_id}/log`).then((list) => { if (alive) setEntries(list); }, report);
+    return () => { alive = false; };
+  }, [task.case_id, report]);
+
+  const produced = entries?.filter((e) => e.event === "produced").map((e) => e.detail as ProducedDetail).at(-1);
+  const payload = produced?.payload ?? {};
+  const fields = Object.entries(payload).filter(([, value]) => value !== undefined && value !== null && String(value) !== "");
+  const statusTone = task.action_status === "done" || task.action_status === "approved" ? "ok"
+    : task.action_status === "pending" ? "warn"
+    : task.action_status === "blocked" || task.action_status === "failed" || task.action_status === "unknown" ? "bad" : "idle";
+  const execNote = entries?.filter((e) => ["executed", "failed", "approved", "rejected", "dismissed"].includes(e.event)).at(-1);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card task-result" role="dialog" aria-modal="true" aria-label={`Result for ${task.title}`} onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <div><h3>{task.title}</h3><small>{task.agent_title ?? task.agent} · {kindName(task.kind)}{task.recipient && ` to ${task.recipient}`}</small></div>
+          <button type="button" onClick={onClose} aria-label="Close result">✕</button>
+        </div>
+        <div className="event-row">
+          <Pill tone={statusTone}>{sentence(task.action_status ?? task.case_status ?? "queued")}</Pill>
+          <span className="event-chip">Case #{task.case_id}</span>
+          {produced?.model && <span className="event-chip">Model: {produced.model}</span>}
+          {task.details && task.details !== "Part of " + task.title.split(":")[0] && <span className="event-chip">{task.details}</span>}
+        </div>
+
+        {entries === undefined ? <p className="hint">Loading result…</p> : produced ? (
+          <div className="result-box">
+            {fields.length ? fields.map(([key, value]) => (
+              <div key={key} className="result-field">
+                <strong>{key === "to" ? "Recipient" : sentence(key)}</strong>
+                {key === "body" || key === "subject" ? <pre>{String(value)}</pre> : <span>{String(value)}</span>}
+              </div>
+            )) : <p className="hint">The agent ran, but did not record any output.</p>}
+          </div>
+        ) : (
+          <p className="hint-box">No output yet. The agent writes a result when the worker runs this case.</p>
+        )}
+
+        {produced?.problems?.length ? <p className="error">{produced.problems.join("; ")}</p> : null}
+        {task.action_status === "pending" && <p className="hint-box">Waiting for human approval. <a href="#approvals" onClick={onClose}>Open Approvals →</a></p>}
+        {(task.action_status === "blocked" || task.action_status === "failed" || task.action_status === "unknown") && (
+          <p className="hint-box">This result needs attention. <a href="#problems" onClick={onClose}>Open Problems →</a></p>
+        )}
+        {execNote && (execNote.event === "executed" || execNote.event === "failed") && (
+          <p className="hint">Worker {execNote.event === "executed" ? "finished" : "failed"}: {String((execNote.detail as { note?: string })?.note ?? "")}</p>
+        )}
+
+        {entries && entries.length > 0 && (
+          <details className="result-log">
+            <summary>Case history ({entries.length} events)</summary>
+            <ul>
+              {entries.map((e, i) => (
+                <li key={i}><strong>{when(e.at)}</strong> — {e.actor}: {sentence(e.event)}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
     </div>
   );
 }

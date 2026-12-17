@@ -426,6 +426,22 @@ dialog { max-height: calc(100vh - 32px); overflow-y: auto; }
 .modal-card { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(640px, calc(100vw - 24px)); box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); display: grid; gap: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
 .modal-card .card-head { margin: 0; }
 .modal-card .card-head button { border: 0; background: transparent; font-size: 1.2rem; color: var(--muted); padding: 0 4px; }
+
+/* Task result viewer on project pages. */
+.task-result { width: min(720px, calc(100vw - 24px)); }
+.task-result .card-head h3 { margin: 0 0 2px; }
+.task-result .card-head small { color: var(--muted); font-size: .8rem; }
+.task-result .hint-box { margin: 0; }
+.result-box { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8faff; }
+.result-field { display: grid; gap: 3px; }
+.result-field strong { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.result-field span { font-size: .88rem; }
+.result-field pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9rem; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+.result-log { border-top: 1px solid var(--line); padding-top: 10px; }
+.result-log summary { cursor: pointer; font-size: .84rem; color: var(--muted); }
+.result-log ul { margin: 8px 0 0; padding-left: 18px; font-size: .8rem; display: grid; gap: 4px; }
+:root.dark .result-box { background: #14213d; }
+:root.dark .result-field pre { background: #0d1730; border-color: #233254; }
 dialog:has(.dialog-tabs) { width: min(680px, calc(100vw - 24px)); }
 .dialog-tabs { display: flex; gap: 6px; margin: 0 0 14px; padding: 6px; background: #eef1f7; border: 1px solid var(--line); border-radius: 12px; }
 .dialog-tab { flex: 1 1 160px; display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 400; white-space: normal; }

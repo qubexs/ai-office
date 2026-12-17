@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.js";
 import { connector } from "../src/connectors.js";
 import { connect, exec, migrate, rows } from "../src/db.js";
 import { workOnce } from "../src/engine.js";
-import { isLocal } from "../src/gateway.js";
+import { complete, isLocal } from "../src/gateway.js";
 import { AGENTS } from "../src/office.js";
 import { decide, review } from "../src/rules.js";
 
@@ -241,6 +241,35 @@ describe("office", () => {
       agent = (await admin("/api/agents")).body.find((a: any) => a.title === "Local Writer");
       expect(agent.ai_provider).toBe("");
       expect(agent.ai_model).toBe("");
+
+      // A configured provider connection is really used for model calls, with auth and the chosen model.
+      const received: any = {};
+      const target = http.createServer((req, res) => {
+        let raw = "";
+        req.on("data", (chunk) => { raw += chunk; });
+        req.on("end", () => {
+          received.auth = req.headers.authorization;
+          received.body = JSON.parse(raw);
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ choices: [{ message: { content: "Real provider result" } }],
+            usage: { prompt_tokens: 12, completion_tokens: 8 } }));
+        });
+      });
+      await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", resolve));
+      try {
+        const port = (target.address() as AddressInfo).port;
+        const provider = (await admin("/api/ai-providers")).body.find((p: any) => p.key === "local_llm");
+        expect((await admin(`/api/ai-providers/${provider.id}`, { label: "Local LLM", endpoint: `http://127.0.0.1:${port}/v1`,
+          apiKey: "", model: "llama3", fallbackModel: "mistral", autoRoute: true, failover: true, isLocal: true, active: true })).status).toBe(200);
+        expect((await edit({ ai_provider: "local_llm", ai_model: "llama3:70b" })).status).toBe(200);
+        const result = await complete(config, "TASK: Write a note", { project: "Test" }, false,
+          { db, agent: agent.id, department: agent.department, caseId: null });
+        expect(result).toEqual({ text: "Real provider result", model: "llama3:70b" });
+        expect(received.auth).toBe("Bearer secret");
+        expect(received.body.model).toBe("llama3:70b");
+      } finally {
+        await new Promise<void>((resolve) => target.close(() => resolve()));
+      }
     });
 
     it("collects reusable skill collections and protects built-in ones", async () => {
