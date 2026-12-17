@@ -132,6 +132,11 @@ export interface ExtensionModule {
   endpoint: string; tokenSet: boolean; tokenHint: string; secretSet: boolean; secretHint: string;
   events: string[]; config: Record<string, unknown>; active: boolean; createdAt: string; updatedAt: string;
 }
+export interface AIProvider {
+  id: number; key: string; label: string; endpoint: string; keySet: boolean; keyHint: string;
+  model: string; fallbackModel: string; autoRoute: boolean; failover: boolean; isLocal: boolean;
+  active: boolean; createdAt: string; updatedAt: string;
+}
 export interface ModelPrice {
   model: string; input: number; output: number; currency: string; updatedAt?: string;
 }

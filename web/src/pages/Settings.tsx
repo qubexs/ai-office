@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { api, type AdminChannel, type ExtensionModule, type ModelPrice, type SettingsData } from "../api";
+import { api, type AdminChannel, type AIProvider, type ExtensionModule, type ModelPrice, type SettingsData } from "../api";
 import type { Report } from "../App";
+import { AI_PROVIDER_PRESETS, type AIProviderPreset } from "../aiProviderPresets";
 import { EXTENSION_PRESETS, type ExtensionPreset } from "../extensionPresets";
 import { SOCIAL_PRESETS as PRESETS } from "../socialPresets";
 import { Modal, Pill, sentence, when } from "../ui";
@@ -59,6 +60,75 @@ function ChannelDialog({ channel, preset, onClose, done }: {
   );
 }
 
+function AIProviderDialog({ provider, preset, onClose, done, report }: {
+  provider?: AIProvider; preset?: AIProviderPreset; onClose: () => void; done: () => void; report: Report;
+}) {
+  const [modelList, setModelList] = useState<string[]>([]);
+  const [fetching, setFetching] = useState(false);
+
+  async function fetchModels(formElement: HTMLFormElement) {
+    const endpoint = (formElement.elements.namedItem("endpoint") as HTMLInputElement)?.value;
+    const apiKey = (formElement.elements.namedItem("apiKey") as HTMLInputElement)?.value;
+    if (!endpoint) { alert("Enter an endpoint first."); return; }
+    setFetching(true);
+    try {
+      // Temporary test fetch or fetch via server if editing
+      if (provider) {
+        const res = await api<{ ok: boolean; models?: string[]; error?: string }>(`/ai-providers/${provider.id}/models`, {});
+        if (res.ok && res.models) { setModelList(res.models); } else { alert(res.error ?? "Could not fetch models"); }
+      } else {
+        const res = await fetch(`${endpoint.replace(/\/$/, "")}/models`, {
+          headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { data?: { id?: string }[]; models?: { id?: string }[] };
+          const list = (data.data ?? data.models ?? []).map((m) => m.id).filter(Boolean) as string[];
+          setModelList(list);
+        } else { alert(`Endpoint returned ${res.status}`); }
+      }
+    } catch (e) { alert((e as Error).message); } finally { setFetching(false); }
+  }
+
+  return (
+    <Modal title={provider ? `Edit ${provider.label}` : "Add AI provider connection"} submit={provider ? "Save provider" : "Add provider"}
+      onClose={onClose} onSubmit={(f) => api(provider ? `/ai-providers/${provider.id}` : "/ai-providers", {
+        ...(provider ? {} : { key: String(f.get("key") ?? "").trim().toLowerCase() }),
+        label: f.get("label"), endpoint: f.get("endpoint"), apiKey: f.get("apiKey"),
+        model: f.get("model"), fallbackModel: f.get("fallbackModel"),
+        autoRoute: f.has("autoRoute"), failover: f.has("failover"), isLocal: f.has("isLocal"), active: f.has("active"),
+      }).then(done)}>
+      {!provider && (
+        <label>Provider key<input name="key" defaultValue={preset?.key} maxLength={40} required autoFocus
+          pattern="[a-z0-9][a-z0-9_-]*" placeholder="openai" />
+          <small className="hint">Unique key for routing and agent configuration.</small></label>
+      )}
+      <label>Name<input name="label" defaultValue={provider?.label ?? preset?.label} maxLength={80} required placeholder="OpenAI GPT-4o" /></label>
+      <label>API Endpoint URL<input name="endpoint" defaultValue={provider?.endpoint ?? preset?.endpoint ?? ""} maxLength={500} required
+        placeholder="https://api.openai.com/v1" />
+        <small className="hint">Any OpenAI-compatible base URL (OpenAI, Anthropic LiteLLM, OpenRouter, Ollama, LM Studio).</small></label>
+      <label>API Key / Token<input name="apiKey" type="password" maxLength={4000} autoComplete="new-password"
+        placeholder={provider?.keySet ? `Saved ${provider.keyHint} — leave blank to keep` : "sk-..."} /></label>
+      <div className="row" style={{ alignItems: "flex-end", gap: 8 }}>
+        <label style={{ flex: 1 }}>Primary Model<input name="model" list="fetched-models" defaultValue={provider?.model ?? preset?.model ?? ""} maxLength={120} required placeholder="gpt-4o-mini" /></label>
+        <button type="button" disabled={fetching} onClick={(e) => {
+          const form = e.currentTarget.form;
+          if (form) void fetchModels(form);
+        }}>{fetching ? "Fetching…" : "Auto-fetch models"}</button>
+      </div>
+      <datalist id="fetched-models">{modelList.map((m) => <option key={m} value={m} />)}</datalist>
+      <label>Fallback / Failover Model<input name="fallbackModel" defaultValue={provider?.fallbackModel ?? preset?.fallbackModel ?? ""} maxLength={120}
+        placeholder="gpt-3.5-turbo" />
+        <small className="hint">Automatically failover to this model if the primary model errors or rate-limits.</small></label>
+      <label className="check"><input type="checkbox" name="autoRoute" defaultChecked={provider ? provider.autoRoute : true} />Enable auto-route &amp; load balancing</label>
+      <label className="check"><input type="checkbox" name="failover" defaultChecked={provider ? provider.failover : true} />Enable automatic failover on error</label>
+      <label className="check"><input type="checkbox" name="isLocal" defaultChecked={provider ? provider.isLocal : preset?.isLocal ?? false} />Local model provider (restricted to sensitive / finance work)</label>
+      <label className="check"><input type="checkbox" name="active" defaultChecked={provider ? provider.active : true} />Switched on</label>
+      <p className="hint">Connected AI providers can be linked to specific agents, departments, or used as global office models with auto-sync and failover.</p>
+    </Modal>
+  );
+}
+
 function ExtensionDialog({ module, preset, onClose, done }: {
   module?: ExtensionModule; preset?: ExtensionPreset; onClose: () => void; done: () => void;
 }) {
@@ -102,7 +172,7 @@ function ExtensionDialog({ module, preset, onClose, done }: {
 }
 
 const TABS: { key: SettingsTab; label: string; sub: string }[] = [
-  { key: "ai", label: "AI Providers", sub: "Models & prices" },
+  { key: "ai", label: "AI Providers", sub: "Models & routing" },
   { key: "social", label: "Social Media", sub: "Channels & platforms" },
   { key: "integrations", label: "Extensions", sub: "Modules, mail & webhooks" },
   { key: "general", label: "General", sub: "Office & sign-in" },
@@ -114,6 +184,9 @@ export function Settings({ report }: { report: Report }) {
   const [data, reload] = useData<SettingsData>("/settings", report);
   const [dialog, setDialog] = useState<{ channel?: AdminChannel; preset?: (typeof PRESETS)[number] }>();
   const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
+  const [aiProviders, reloadAiProviders] = useList<AIProvider>("/ai-providers", report);
+  const [aiDialog, setAiDialog] = useState<{ provider?: AIProvider; preset?: AIProviderPreset }>();
+  const [aiTested, setAiTested] = useState<Record<number, { ok: boolean; text: string }>>({});
   const [extensions, reloadExtensions] = useList<ExtensionModule>("/extensions", report);
   const [extDialog, setExtDialog] = useState<{ module?: ExtensionModule; preset?: ExtensionPreset }>();
   const [extTested, setExtTested] = useState<Record<number, { ok: boolean; text: string }>>({});
@@ -128,6 +201,17 @@ export function Settings({ report }: { report: Report }) {
         text: answer.ok ? answer.note ?? "The endpoint answered." : answer.error ?? answer.note ?? "The endpoint did not answer." } }));
     } catch (error) {
       setTested((t) => ({ ...t, [channel.id]: { ok: false, text: (error as Error).message } }));
+    }
+  }
+
+  async function testAIProvider(provider: AIProvider) {
+    setAiTested((t) => ({ ...t, [provider.id]: { ok: true, text: "Testing connection…" } }));
+    try {
+      const answer = await api<{ ok: boolean; note?: string; error?: string; status?: number }>(`/ai-providers/${provider.id}/test`, {});
+      setAiTested((t) => ({ ...t, [provider.id]: { ok: answer.ok,
+        text: answer.ok ? answer.note ?? "Connected successfully." : answer.error ?? "Connection failed." } }));
+    } catch (error) {
+      setAiTested((t) => ({ ...t, [provider.id]: { ok: false, text: (error as Error).message } }));
     }
   }
 
@@ -146,12 +230,13 @@ export function Settings({ report }: { report: Report }) {
   const models = [...new Set(data.prices.map((p) => p.model))];
   const connectedChannels = data.channels.filter((c) => c.active).length;
   const activeExtensions = extensions?.filter((m) => m.active).length ?? 0;
+  const activeProviders = aiProviders?.filter((p) => p.active).length ?? 0;
 
   return (
     <>
       <div className="heading">
         <p className="muted">Configure AI providers, social platforms, extensions, sign-in and office settings. Secrets stay on the server; this page only shows whether they are set.</p>
-        <button onClick={() => { void reload(); void reloadExtensions(); }}>Refresh</button>
+        <button onClick={() => { void reload(); void reloadAiProviders(); void reloadExtensions(); }}>Refresh</button>
       </div>
 
       <div className="settings-tabs" role="tablist" aria-label="Settings sections">
@@ -160,6 +245,7 @@ export function Settings({ report }: { report: Report }) {
             className={`settings-tab ${tab === item.key ? "on" : ""}`} onClick={() => setTab(item.key)}>
             <strong>{item.label}</strong>
             <small>{item.sub}</small>
+            {item.key === "ai" && activeProviders > 0 && <span className="tab-count">{activeProviders}</span>}
             {item.key === "social" && connectedChannels > 0 && <span className="tab-count">{connectedChannels}</span>}
             {item.key === "integrations" && activeExtensions > 0 && <span className="tab-count">{activeExtensions}</span>}
           </button>
@@ -170,12 +256,51 @@ export function Settings({ report }: { report: Report }) {
         <>
           <section className="card">
             <div className="card-head">
-              <h3>AI providers</h3>
+              <h3>Manage AI provider connections</h3>
+              <button className="primary" onClick={() => setAiDialog({})}>Add AI provider</button>
+            </div>
+            <p className="hint">Connect multiple cloud and local AI endpoints with auto-fetch models, auto-sync, auto-routing load balancing, and automatic failover. Assign providers to agents or use them globally.</p>
+            <div className="preset-row">
+              {AI_PROVIDER_PRESETS.map((preset) => (
+                <button key={preset.key} type="button" onClick={() => setAiDialog({ preset })}>+ {preset.label}</button>
+              ))}
+            </div>
+            {aiProviders === undefined ? <p className="report-empty">Loading AI providers…</p> : aiProviders.length ? (
+              <div className="channel-list">
+                {aiProviders.map((p) => (
+                  <div key={p.id} className={`channel extension ${p.active ? "" : "off"}`}>
+                    <div>
+                      <div className="row">
+                        <strong>{p.label}</strong>
+                        <Pill tone={p.active ? "ok" : "idle"}>{p.active ? (p.isLocal ? "Local model" : "Cloud model") : "Switched off"}</Pill>
+                        {p.autoRoute && <Pill tone="info">Auto-route</Pill>}
+                        {p.failover && <Pill tone="info">Failover</Pill>}
+                      </div>
+                      <small className="agent-id">key: {p.key} · endpoint: {p.endpoint}</small>
+                      <small>Model: <strong>{p.model || "not set"}</strong> {p.fallbackModel ? `· Fallback: ${p.fallbackModel}` : ""} · {p.keySet ? `API key saved ${p.keyHint}` : "No API key"}</small>
+                      {aiTested[p.id] && <small className={aiTested[p.id].ok ? "ok-text" : "error"}>{aiTested[p.id].text}</small>}
+                    </div>
+                    <div className="row">
+                      <button onClick={() => void testAIProvider(p)}>Test &amp; Sync</button>
+                      <button onClick={() => api(`/ai-providers/${p.id}/toggle`, {}).then(() => void reloadAiProviders(), report)}>{p.active ? "Disable" : "Enable"}</button>
+                      <button onClick={() => setAiDialog({ provider: p })}>Edit</button>
+                      <button onClick={() => window.confirm(`Delete the ${p.label} provider?`) &&
+                        api(`/ai-providers/${p.id}/delete`, {}).then(() => void reloadAiProviders(), report)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="report-empty">No extra AI providers configured. Add OpenAI, Anthropic, OpenRouter, Ollama or LM Studio above.</p>}
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h3>Environment AI configuration (.env)</h3>
               <Pill tone={ai.mode === "live" ? "ok" : "warn"}>{sentence(ai.mode)} mode</Pill>
             </div>
             <div className="columns settings-columns">
               <div className="provider-card">
-                <div className="card-head"><h4>Cloud model</h4><Pill tone={ai.cloud.configured ? "ok" : "idle"}>{ai.cloud.configured ? "configured" : "not set"}</Pill></div>
+                <div className="card-head"><h4>Cloud model (.env)</h4><Pill tone={ai.cloud.configured ? "ok" : "idle"}>{ai.cloud.configured ? "configured" : "not set"}</Pill></div>
                 <div className="status-line">
                   <span>Endpoint</span>
                   <strong>{ai.cloud.host ?? "set CLOUD_URL"}</strong>
@@ -184,7 +309,7 @@ export function Settings({ report }: { report: Report }) {
                 <p className="hint">Used for general office work. Any OpenAI-compatible endpoint works (LiteLLM, OmniRoute, OpenAI, OpenRouter, Ollama).</p>
               </div>
               <div className="provider-card">
-                <div className="card-head"><h4>Local model (sensitive data)</h4><Pill tone={ai.local.configured ? "ok" : "idle"}>{ai.local.configured ? "configured" : "not set"}</Pill></div>
+                <div className="card-head"><h4>Local model (.env)</h4><Pill tone={ai.local.configured ? "ok" : "idle"}>{ai.local.configured ? "configured" : "not set"}</Pill></div>
                 <div className="status-line">
                   <span>Endpoint</span>
                   <strong>{ai.local.host ?? "set LOCAL_URL"}</strong>
@@ -193,7 +318,7 @@ export function Settings({ report }: { report: Report }) {
                 <p className="hint">Sensitive and finance work never leaves this address.</p>
               </div>
             </div>
-            <p className="hint" style={{ marginTop: 12 }}>Change providers with <code>MODEL_MODE</code> (currently <strong>{ai.mode}</strong>), <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code> and <code>LOCAL_API_KEY</code> in <code>.env</code>, then restart the app and workers. Set <code>MODEL_MODE=live</code> to stop using the built-in fake model.</p>
+            <p className="hint" style={{ marginTop: 12 }}>Change environment variables with <code>MODEL_MODE</code> (currently <strong>{ai.mode}</strong>), <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code> and <code>LOCAL_API_KEY</code> in <code>.env</code>, then restart the app and workers. Set <code>MODEL_MODE=live</code> to stop using the built-in fake model.</p>
             <p className="hint">Usage since {ai.usage.firstAt ? when(ai.usage.firstAt) : "the first model call"}: <strong>{ai.usage.calls}</strong> calls. Open <a href="#usage">AI usage &amp; cost</a> for tokens and spend.</p>
           </section>
 
@@ -413,6 +538,8 @@ export function Settings({ report }: { report: Report }) {
 
       {dialog && <ChannelDialog channel={dialog.channel} preset={dialog.preset}
         onClose={() => setDialog(undefined)} done={() => { setDialog(undefined); void reload(); }} />}
+      {aiDialog && <AIProviderDialog provider={aiDialog.provider} preset={aiDialog.preset} report={report}
+        onClose={() => setAiDialog(undefined)} done={() => { setAiDialog(undefined); void reloadAiProviders(); }} />}
       {extDialog && <ExtensionDialog module={extDialog.module} preset={extDialog.preset}
         onClose={() => setExtDialog(undefined)} done={() => { setExtDialog(undefined); void reloadExtensions(); }} />}
     </>
