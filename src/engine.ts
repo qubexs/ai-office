@@ -10,6 +10,15 @@ export class Problem extends Error {
 }
 export interface Actor { id: number; email: string; role: "admin" | "approver" | "staff"; department: string; floor: string }
 
+/** Admins act anywhere; approvers act for their department and floor. Cases on "*" are office-wide. */
+function mayResolveAction(user: Actor, action: { department: string; floor: string }): boolean {
+  if (user.role === "admin" || (user.role === "approver" && user.department === "*")) return true;
+  if (user.role !== "approver") return false;
+  const departmentOk = user.department === "*" || user.department === action.department;
+  const floorOk = user.floor === "*" || action.floor === "*" || user.floor === action.floor;
+  return departmentOk && floorOk;
+}
+
 /** The agent as saved in the database. A missing or switched-off agent may do nothing. */
 export async function loadAgent(db: Conn, name: string): Promise<Agent> {
   const [a] = await rows<{ title: string; job: string; purpose: string; department: string; may: string; sensitive: number; active: number }>(db,
@@ -132,9 +141,7 @@ export async function resolve(db: Db, user: Actor, actionId: number, approve: bo
   await tx(db, async (c) => {
     const [a] = await rows<ActionRow>(c,
       "SELECT a.*, k.department, k.floor, k.created_by FROM actions a JOIN cases k ON k.id=a.case_id WHERE a.id=?", [actionId]);
-    if (!a || user.role === "staff" || 
-        (user.department !== "*" && user.department !== a.department) ||
-        (user.floor !== "*" && user.floor !== a.floor))
+    if (!a || !mayResolveAction(user, a))
       throw new Problem("action not found", 404);
     if (a.status !== "pending") throw new Problem("action is no longer pending", 409);
     if (approve && await isStopped(c)) throw new Problem("the office is stopped", 409);
@@ -173,9 +180,7 @@ export async function retry(db: Db, user: Actor, actionId: number) {
   await tx(db, async (c) => {
     const [a] = await rows<ActionRow>(c,
       "SELECT a.*, k.department, k.floor FROM actions a JOIN cases k ON k.id=a.case_id WHERE a.id=?", [actionId]);
-    if (!a || user.role === "staff" || 
-        (user.department !== "*" && user.department !== a.department) ||
-        (user.floor !== "*" && user.floor !== a.floor))
+    if (!a || !mayResolveAction(user, a))
       throw new Problem("action not found", 404);
     if (a.status !== "failed" && a.status !== "unknown") throw new Problem("only failed actions can be retried", 409);
     await exec(c, "UPDATE actions SET status='approved', note='', updated_at=datetime('now') WHERE id=?", [a.id]);

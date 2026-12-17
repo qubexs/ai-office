@@ -41,7 +41,7 @@ beforeAll(async () => {
   await db.run("PRAGMA foreign_keys=ON");
   await migrate(db);
   const hash = await hashPassword(PASSWORD);
-  for (const [email, role, dept, floor] of [["admin@x.test", "admin", "*", "*"], ["fin@x.test", "approver", "finance", "*"],
+  for (const [email, role, dept, floor] of [["admin@x.test", "admin", "*", "ground"], ["fin@x.test", "approver", "finance", "*"],
     ["ops@x.test", "approver", "admin", "*"], ["staff@x.test", "staff", "sales", "*"]])
     await exec(db, "INSERT INTO users(email,password_hash,role,department,floor) VALUES(?,?,?,?,?)", [email, hash, role, dept, floor]);
   await exec(db, "INSERT INTO purchase_orders VALUES('P-1','Acme',100)");
@@ -131,6 +131,19 @@ describe("office", () => {
     await work();
     const [row] = await rows<{ status: string }>(db, "SELECT status FROM actions WHERE id=?", [a!.id]);
     expect(row!.status).toBe("done");
+  });
+
+  it("lets a floor admin approve office-wide actions", async () => {
+    const admin = await client("admin@x.test"), fin = await client("fin@x.test");
+    const { body } = await fin("/api/cases", invoice("I-5"));
+    await work();
+    const [action] = await rows<{ id: number }>(db, "SELECT id FROM actions WHERE case_id=? AND status='pending'", [body.id]);
+    const [row] = await rows<{ floor: string }>(db, "SELECT floor FROM cases WHERE id=?", [body.id]);
+    expect(row!.floor).toBe("*");
+    expect((await admin(`/api/actions/${action!.id}/approve`, {})).status).toBe(200);
+    await work();
+    const [done] = await rows<{ status: string }>(db, "SELECT status FROM actions WHERE id=?", [action!.id]);
+    expect(done!.status).toBe("done");
   });
 
   it("does nothing while stopped", async () => {
