@@ -11,13 +11,13 @@ import { Reports } from "./pages/Reports";
 import { Runtime } from "./pages/Runtime";
 import { Settings } from "./pages/Settings";
 import { Usage } from "./pages/Usage";
-import { WhatsApp } from "./pages/WhatsApp";
+import { WhatsApp as SocialMedia } from "./pages/WhatsApp";
 import { sentence } from "./ui";
 import { useData, useList } from "./useList";
 
 export type Report = (error: unknown) => void;
 const PAGES = { building: "Building", dashboard: "Dashboard", runtime: "Runtime & nodes", approvals: "Approvals", problems: "Problems",
-  cases: "Cases", agents: "Agents", reports: "Reports & KPIs", accounting: "Accounting", orders: "Purchase orders", whatsapp: "WhatsApp",
+  cases: "Cases", agents: "Agents", reports: "Reports & KPIs", accounting: "Accounting", orders: "Purchase orders", social: "Social media",
   usage: "AI usage & cost", settings: "Settings" };
 export type Page = keyof typeof PAGES;
 
@@ -115,7 +115,7 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
           {page === "reports" && <Reports levels={levels} report={report} />}
           {page === "accounting" && <Accounting report={report} />}
           {page === "orders" && <PurchaseOrders me={me} report={report} />}
-          {page === "whatsapp" && <WhatsApp me={me} levels={levels} report={report} />}
+          {page === "social" && <SocialMedia me={me} levels={levels} report={report} />}
           {page === "usage" && <Usage report={report} />}
           {page === "settings" && <Settings report={report} />}
         </main>

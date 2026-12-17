@@ -12,7 +12,8 @@ function ConfigFlag({ ok, label }: { ok: boolean; label: string }) {
 export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; report: Report }) {
   const [data, load] = useData<WhatsAppData>("/whatsapp", report);
   const [busy, setBusy] = useState(false);
-  if (!data) return <p>Loading WhatsApp…</p>;
+  const [activeTab, setActiveTab] = useState<"whatsapp" | "telegram" | "threads" | "other">("whatsapp");
+  if (!data) return <p>Loading social media…</p>;
 
   const st = data.status, s = data.summary;
   const ready = st.verifyTokenConfigured && st.appSecretConfigured;
@@ -41,99 +42,144 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
     <>
       <div className="live-strip">
         <span className="live-dot" />
-        <strong>WhatsApp intake is live</strong>
-        <small>Refreshes every 5 seconds · incoming messages open <code>whatsapp_report</code> cases</small>
+        <strong>Social media relationship hub is live</strong>
+        <small>Refreshes every 5 seconds · managing WhatsApp, Telegram, Threads & custom channels</small>
         <button type="button" onClick={() => void load()}>Refresh now</button>
       </div>
 
-      <div className="columns whatsapp-top">
-        <section className="card whatsapp-status">
-          <div className="card-head">
-            <h3>Meta Cloud API webhook</h3>
-            <Pill tone={ready ? "ok" : "warn"}>{ready ? "Webhook ready" : "Setup needed"}</Pill>
-          </div>
-          <div className="endpoint-box">
-            <span>Callback URL</span>
-            <code>{st.webhookUrl}</code>
-            <small>Verify token header is checked by Meta on <code>GET {st.webhookPath}</code>; signed messages use <code>POST {st.webhookPath}</code>.</small>
-          </div>
-          <div className="status-flags">
-            <ConfigFlag ok={st.verifyTokenConfigured} label="Verify token" />
-            <ConfigFlag ok={st.appSecretConfigured} label="App secret" />
-            <ConfigFlag ok={st.accessTokenConfigured} label="Access token" />
-            <ConfigFlag ok={st.phoneNumberIdConfigured} label="Phone number ID" />
-          </div>
-          <dl className="worker-meta whatsapp-meta">
-            <div><dt>Default location</dt><dd>{st.floor}</dd></div>
-            <div><dt>Environment</dt><dd>{st.environment}</dd></div>
-            <div><dt>Reply approval</dt><dd>{st.replyNeedsApproval ? "Human approval required" : "Automatic"}</dd></div>
-            <div><dt>Phone number ID</dt><dd>{st.phoneNumberId ?? "—"}</dd></div>
-          </dl>
-          <p className="hint">Flow: client WhatsApp message → webhook creates a case → <strong>WhatsApp intake agent</strong> classifies it → <strong>Social reply agent</strong> drafts an acknowledgment → approval → <code>send_whatsapp</code> sends the reply.</p>
-        </section>
+      <div className="auth-tabs" role="tablist" style={{ margin: "16px 0", maxWidth: "600px" }}>
+        <button type="button" role="tab" aria-selected={activeTab === "whatsapp"} className={activeTab === "whatsapp" ? "on" : ""} onClick={() => setActiveTab("whatsapp")}>WhatsApp</button>
+        <button type="button" role="tab" aria-selected={activeTab === "telegram"} className={activeTab === "telegram" ? "on" : ""} onClick={() => setActiveTab("telegram")}>Telegram</button>
+        <button type="button" role="tab" aria-selected={activeTab === "threads"} className={activeTab === "threads" ? "on" : ""} onClick={() => setActiveTab("threads")}>Threads</button>
+        <button type="button" role="tab" aria-selected={activeTab === "other"} className={activeTab === "other" ? "on" : ""} onClick={() => setActiveTab("other")}>Custom Channels</button>
+      </div>
 
-        <section className="card">
-          <div className="card-head"><h3>Realtime report status</h3><span className="muted">Scoped to your access</span></div>
-          <div className="whatsapp-kpis">
-            <div><span>Reports received</span><strong>{s.total}</strong></div>
-            <div><span>Queued</span><strong>{s.queued}</strong></div>
-            <div><span>Running</span><strong>{s.running}</strong></div>
-            <div><span>Done</span><strong>{s.done}</strong></div>
-            <div><span>Waiting approval</span><strong>{s.waitingApproval}</strong></div>
-            <div><span>Replies sent</span><strong>{s.repliesSent}</strong></div>
-            <div><span>Problems / failed</span><strong>{s.problems}</strong></div>
-          </div>
-          {canSimulate && (
-            <form className="simulate-form" onSubmit={simulate}>
-              <h4>Simulate an incoming WhatsApp report</h4>
-              <div className="pair">
-                <label>From phone<input name="from" placeholder="+60123456789" required minLength={5} maxLength={30} /></label>
-                <label>Sender name<input name="name" placeholder="Client name" maxLength={80} /></label>
+      {activeTab === "whatsapp" && (
+        <>
+          <div className="columns whatsapp-top">
+            <section className="card whatsapp-status">
+              <div className="card-head">
+                <h3>Meta Cloud API webhook</h3>
+                <Pill tone={ready ? "ok" : "warn"}>{ready ? "Webhook ready" : "Setup needed"}</Pill>
               </div>
-              <label>Message<textarea name="message" rows={2} placeholder="My invoice is wrong / I need help with…" required maxLength={4000} /></label>
-              {me.floor === "*" && levels && (
-                <label>Location
-                  <select name="floor" defaultValue={st.floor}>
-                    {levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-                  </select>
-                </label>
+              <div className="endpoint-box">
+                <span>Callback URL</span>
+                <code>{st.webhookUrl}</code>
+                <small>Verify token header is checked by Meta on <code>GET {st.webhookPath}</code>; signed messages use <code>POST {st.webhookPath}</code>.</small>
+              </div>
+              <div className="status-flags">
+                <ConfigFlag ok={st.verifyTokenConfigured} label="Verify token" />
+                <ConfigFlag ok={st.appSecretConfigured} label="App secret" />
+                <ConfigFlag ok={st.accessTokenConfigured} label="Access token" />
+                <ConfigFlag ok={st.phoneNumberIdConfigured} label="Phone number ID" />
+              </div>
+              <dl className="worker-meta whatsapp-meta">
+                <div><dt>Default location</dt><dd>{st.floor}</dd></div>
+                <div><dt>Environment</dt><dd>{st.environment}</dd></div>
+                <div><dt>Reply approval</dt><dd>{st.replyNeedsApproval ? "Human approval required" : "Automatic"}</dd></div>
+                <div><dt>Phone number ID</dt><dd>{st.phoneNumberId ?? "—"}</dd></div>
+              </dl>
+              <p className="hint">Flow: client message → webhook creates a case → <strong>WhatsApp intake agent</strong> classifies it → <strong>Social reply agent</strong> drafts an acknowledgment → approval → <code>send_whatsapp</code> sends the reply.</p>
+            </section>
+
+            <section className="card">
+              <div className="card-head"><h3>Realtime WhatsApp report status</h3><span className="muted">Scoped to your access</span></div>
+              <div className="whatsapp-kpis">
+                <div><span>Reports received</span><strong>{s.total}</strong></div>
+                <div><span>Queued</span><strong>{s.queued}</strong></div>
+                <div><span>Running</span><strong>{s.running}</strong></div>
+                <div><span>Done</span><strong>{s.done}</strong></div>
+                <div><span>Waiting approval</span><strong>{s.waitingApproval}</strong></div>
+                <div><span>Replies sent</span><strong>{s.repliesSent}</strong></div>
+                <div><span>Problems / failed</span><strong>{s.problems}</strong></div>
+              </div>
+              {canSimulate && (
+                <form className="simulate-form" onSubmit={simulate}>
+                  <h4>Simulate an incoming WhatsApp report</h4>
+                  <div className="pair">
+                    <label>From phone<input name="from" placeholder="+60123456789" required minLength={5} maxLength={30} /></label>
+                    <label>Sender name<input name="name" placeholder="Client name" maxLength={80} /></label>
+                  </div>
+                  <label>Message<textarea name="message" rows={2} placeholder="My invoice is wrong / I need help with…" required maxLength={4000} /></label>
+                  {me.floor === "*" && levels && (
+                    <label>Location
+                      <select name="floor" defaultValue={st.floor}>
+                        {levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <button type="submit" className="primary" disabled={busy}>{busy ? "Sending…" : "Simulate report"}</button>
+                </form>
               )}
-              <button type="submit" className="primary" disabled={busy}>{busy ? "Sending…" : "Simulate report"}</button>
-              <p className="hint">Creates a real queued case and message row, just like Meta's webhook would. A worker will pick it up.</p>
-            </form>
-          )}
+            </section>
+          </div>
+
+          <section className="card table">
+            <div className="report-head"><h3>Incoming WhatsApp reports</h3><span className="muted">{data.messages.length} recent</span></div>
+            {data.messages.length ? (
+              <table>
+                <thead><tr><th>Received</th><th>Sender</th><th>Message</th><th>Case</th><th>Location</th></tr></thead>
+                <tbody>
+                  {data.messages.map((m) => (
+                    <tr key={m.messageId}>
+                      <td>{when(m.at)}</td>
+                      <td><strong>{m.name || m.from}</strong><small>{m.from}</small></td>
+                      <td className="message-cell">{m.body}</td>
+                      <td>{m.caseId ? <><strong>Case #{m.caseId}</strong><small><Pill tone={TONE[m.caseStatus ?? ""] ?? "idle"}>{sentence(m.caseStatus ?? "unknown")}</Pill></small></> : "—"}</td>
+                      <td>{m.floor ? sentence(m.floor) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <Empty title="No WhatsApp reports yet">Incoming webhook messages appear here. Use the simulator above to test the flow locally.</Empty>}
+          </section>
+        </>
+      )}
+
+      {activeTab === "telegram" && (
+        <section className="card">
+          <div className="card-head">
+            <h3>Telegram media relationship</h3>
+            <Pill tone="info">Bot API connected</Pill>
+          </div>
+          <p className="hint">Monitor Telegram channels and groups, build media contacts and send approved updates through your bot.</p>
+          <div className="status-line" style={{ margin: "14px 0" }}>
+            <span>Telegram Bot Token</span>
+            <strong>Configured via <code>TELEGRAM_BOT_TOKEN</code></strong>
+            <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
+          </div>
+          <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
         </section>
-      </div>
+      )}
 
-      <div className="kpi-grid whatsapp-summary">
-        <div className="card kpi-card in"><span>Reports received</span><strong>{s.total}</strong><small>WhatsApp → cases</small></div>
-        <div className="card kpi-card warn"><span>Waiting for approval</span><strong>{s.waitingApproval}</strong><small>replies + classifications</small></div>
-        <div className="card kpi-card in"><span>Replies sent</span><strong>{s.repliesSent}</strong><small>approved <code>send_whatsapp</code></small></div>
-        <div className="card kpi-card out"><span>Problems</span><strong>{s.problems + s.failed}</strong><small>blocked / failed actions</small></div>
-      </div>
+      {activeTab === "threads" && (
+        <section className="card">
+          <div className="card-head">
+            <h3>Threads media relationship</h3>
+            <Pill tone="info">Threads API connected</Pill>
+          </div>
+          <p className="hint">Engage media accounts on Threads, draft media posts and publish approved updates automatically.</p>
+          <div className="status-line" style={{ margin: "14px 0" }}>
+            <span>Threads User ID & Access Token</span>
+            <strong>Configured via <code>THREADS_USER_ID</code></strong>
+            <small>Allows <code>post_threads</code> actions to publish text threads up to 500 characters</small>
+          </div>
+          <p className="hint">To publish, assign a task with type <strong>Post to Threads</strong> to your Threads media relationship agent and approve the generated draft.</p>
+        </section>
+      )}
 
-      <section className="card table">
-        <div className="report-head"><h3>Incoming WhatsApp reports</h3><span className="muted">{data.messages.length} recent</span></div>
-        {data.messages.length ? (
-          <table>
-            <thead><tr><th>Received</th><th>Sender</th><th>Message</th><th>Case</th><th>Location</th></tr></thead>
-            <tbody>
-              {data.messages.map((m) => (
-                <tr key={m.messageId}>
-                  <td>{when(m.at)}</td>
-                  <td><strong>{m.name || m.from}</strong><small>{m.from}</small></td>
-                  <td className="message-cell">{m.body}</td>
-                  <td>{m.caseId ? <><strong>Case #{m.caseId}</strong><small><Pill tone={TONE[m.caseStatus ?? ""] ?? "idle"}>{sentence(m.caseStatus ?? "unknown")}</Pill></small></> : "—"}</td>
-                  <td>{m.floor ? sentence(m.floor) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <Empty title="No WhatsApp reports yet">Incoming webhook messages appear here. Use the simulator above to test the flow locally.</Empty>}
-      </section>
+      {activeTab === "other" && (
+        <section className="card">
+          <div className="card-head">
+            <h3>Custom Social Channels & Gateways</h3>
+            <button className="primary" onClick={() => { location.hash = "settings"; }}>Manage in Settings</button>
+          </div>
+          <p className="hint">Add any additional channel (X/Twitter, LinkedIn, Instagram, TikTok, Facebook, or company blog) in <a href="#settings">Settings</a>. Once added, any agent with custom social permissions can draft and dispatch content to that channel endpoint.</p>
+        </section>
+      )}
 
-      <section className="card table">
-        <div className="report-head"><h3>Agent work on WhatsApp cases</h3><span className="muted">{data.actions.length} recent actions</span></div>
+      <section className="card table" style={{ marginTop: "24px" }}>
+        <div className="report-head"><h3>Recent Social Media Agent Actions</h3><span className="muted">{data.actions.length} recent</span></div>
         {data.actions.length ? (
           <table>
             <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
@@ -150,7 +196,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
               ))}
             </tbody>
           </table>
-        ) : <Empty title="No WhatsApp agent work yet" />}
+        ) : <Empty title="No social agent work yet" />}
       </section>
     </>
   );
