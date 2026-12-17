@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { api, type Level, type Me, type WhatsAppData } from "../api";
+import { api, type AdminChannel, type Level, type Me, type WhatsAppData } from "../api";
 import type { Report } from "../App";
-import { Empty, Pill, sentence, when } from "../ui";
-import { useData } from "../useList";
+import { Empty, Modal, Pill, sentence, when } from "../ui";
+import { useData, useList } from "../useList";
 import { TONE } from "./Dashboard";
 
 function ConfigFlag({ ok, label }: { ok: boolean; label: string }) {
@@ -11,8 +11,12 @@ function ConfigFlag({ ok, label }: { ok: boolean; label: string }) {
 
 export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; report: Report }) {
   const [data, load] = useData<WhatsAppData>("/whatsapp", report);
+  const [channels, reloadChannels] = useList<AdminChannel>("/social-channels", report);
   const [busy, setBusy] = useState(false);
-  const [activeTab, setActiveTab] = useState<"whatsapp" | "telegram" | "threads" | "other">("whatsapp");
+  const [activeTab, setActiveTab] = useState<string>("whatsapp");
+  const [addingChannel, setAddingChannel] = useState(false);
+  const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
+
   if (!data) return <p>Loading social media…</p>;
 
   const st = data.status, s = data.summary;
@@ -38,20 +42,35 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
     }
   }
 
+  async function testChannel(c: AdminChannel) {
+    setTested((t) => ({ ...t, [c.id]: { ok: true, text: "Testing…" } }));
+    try {
+      const res = await api<{ ok: boolean; note?: string; error?: string }>(`/social-channels/${c.id}/test`, {});
+      setTested((t) => ({ ...t, [c.id]: { ok: res.ok, text: res.note || res.error || "Done" } }));
+    } catch (e) {
+      setTested((t) => ({ ...t, [c.id]: { ok: false, text: (e as Error).message } }));
+    }
+  }
+
+  const list = channels ?? [];
+
   return (
     <>
       <div className="live-strip">
         <span className="live-dot" />
         <strong>Social media relationship hub is live</strong>
-        <small>Refreshes every 5 seconds · managing WhatsApp, Telegram, Threads & custom channels</small>
+        <small>Refreshes every 5 seconds · unified operations across WhatsApp, Telegram, Threads and all custom channels</small>
         <button type="button" onClick={() => void load()}>Refresh now</button>
       </div>
 
-      <div className="auth-tabs" role="tablist" style={{ margin: "16px 0", maxWidth: "600px" }}>
+      <div className="auth-tabs" role="tablist" style={{ margin: "16px 0", maxWidth: "860px", gridTemplateColumns: `repeat(${4 + list.length}, 1px minmax(0, 1fr))` }}>
         <button type="button" role="tab" aria-selected={activeTab === "whatsapp"} className={activeTab === "whatsapp" ? "on" : ""} onClick={() => setActiveTab("whatsapp")}>WhatsApp</button>
         <button type="button" role="tab" aria-selected={activeTab === "telegram"} className={activeTab === "telegram" ? "on" : ""} onClick={() => setActiveTab("telegram")}>Telegram</button>
         <button type="button" role="tab" aria-selected={activeTab === "threads"} className={activeTab === "threads" ? "on" : ""} onClick={() => setActiveTab("threads")}>Threads</button>
-        <button type="button" role="tab" aria-selected={activeTab === "other"} className={activeTab === "other" ? "on" : ""} onClick={() => setActiveTab("other")}>Custom Channels</button>
+        {list.map((c) => (
+          <button key={c.key} type="button" role="tab" aria-selected={activeTab === c.key} className={activeTab === c.key ? "on" : ""} onClick={() => setActiveTab(c.key)}>{c.label}</button>
+        ))}
+        <button type="button" className="primary" style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }} onClick={() => setAddingChannel(true)}>+ Add Medium</button>
       </div>
 
       {activeTab === "whatsapp" && (
@@ -168,15 +187,29 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         </section>
       )}
 
-      {activeTab === "other" && (
-        <section className="card">
-          <div className="card-head">
-            <h3>Custom Social Channels & Gateways</h3>
-            <button className="primary" onClick={() => { location.hash = "settings"; }}>Manage in Settings</button>
-          </div>
-          <p className="hint">Add any additional channel (X/Twitter, LinkedIn, Instagram, TikTok, Facebook, or company blog) in <a href="#settings">Settings</a>. Once added, any agent with custom social permissions can draft and dispatch content to that channel endpoint.</p>
-        </section>
-      )}
+      {channels?.find((c) => c.key === activeTab) && (() => {
+        const c = channels.find((item) => item.key === activeTab)!;
+        const res = tested[c.id];
+        return (
+          <section className="card">
+            <div className="card-head">
+              <h3>{c.label} Media Gateway</h3>
+              <Pill tone={c.active ? "ok" : "warn"}>{c.active ? "Active" : "Inactive"}</Pill>
+            </div>
+            <div className="endpoint-box" style={{ margin: "12px 0" }}>
+              <span>Publishing Endpoint URL</span>
+              <code>{c.endpoint || "Not configured"}</code>
+              <small>Key: <code>{c.key}</code> · {c.tokenSet ? "Bearer token saved" : "No token set"}</small>
+            </div>
+            {res && <p className={res.ok ? "ok-text" : "error"} style={{ margin: "8px 0" }}>{res.text}</p>}
+            <div className="row" style={{ marginTop: "12px" }}>
+              <button className="primary" onClick={() => void testChannel(c)}>Test Connection</button>
+              <button onClick={() => { location.hash = "settings"; }}>Edit in Settings</button>
+            </div>
+            <p className="hint" style={{ marginTop: "14px" }}>Agents can send approved posts directly to this {c.label} channel by picking recipient <code>{c.key}</code> when assigned tasks.</p>
+          </section>
+        );
+      })()}
 
       <section className="card table" style={{ marginTop: "24px" }}>
         <div className="report-head"><h3>Recent Social Media Agent Actions</h3><span className="muted">{data.actions.length} recent</span></div>
@@ -198,6 +231,26 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           </table>
         ) : <Empty title="No social agent work yet" />}
       </section>
+
+      {addingChannel && (
+        <Modal title="Add Social Media Medium" submit="Add medium" onClose={() => setAddingChannel(false)}
+          onSubmit={async (f) => {
+            await api("/social-channels", {
+              key: String(f.get("key") ?? "").trim().toLowerCase(),
+              label: f.get("label"),
+              endpoint: f.get("endpoint"),
+              token: f.get("token"),
+              active: true,
+            });
+            void reloadChannels();
+          }}>
+          <label>Medium Key<input name="key" maxLength={40} required autoFocus placeholder="linkedin or x or instagram" /></label>
+          <label>Display Name<input name="label" maxLength={80} required placeholder="LinkedIn Page" /></label>
+          <label>POST Endpoint URL<input name="endpoint" maxLength={500} placeholder="https://api.example.com/post" /></label>
+          <label>Bearer Token<input name="token" type="password" maxLength={4000} placeholder="Optional API token" /></label>
+          <p className="hint">Instantly adds a new tab in your Social Media hub and enables agents to publish content there.</p>
+        </Modal>
+      )}
     </>
   );
 }
