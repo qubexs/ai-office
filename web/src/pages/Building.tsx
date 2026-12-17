@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type Agent, type Department, type Level, type Me, type Project, type SocialChannel, type Task } from "../api";
 import type { Report } from "../App";
+import { DeptPanel } from "./DeptPanel";
 import { Empty, hue, KIND_NAMES, kindName, Modal, Pill, sentence } from "../ui";
 import { useList } from "../useList";
 
@@ -68,6 +69,7 @@ export function Building({ me, levels, reload, levelCode, projectId, report }: P
               </div>}
             </div>
             {level.departments.length ? (
+              <div className="dept-layout">
               <ul className="departments">
                 {level.departments.map((d) => (
                   <li key={d.id} style={{ "--hue": hue(d.key) } as React.CSSProperties} className={d.id === selected?.id ? "selected" : ""}>
@@ -81,6 +83,8 @@ export function Building({ me, levels, reload, levelCode, projectId, report }: P
                   </li>
                 ))}
               </ul>
+              <DeptPanel level={level.code} department={selected?.key} report={report} />
+              </div>
             ) : <Empty title="No departments on this level">Add one before creating projects.</Empty>}
           </section>
 

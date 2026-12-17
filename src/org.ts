@@ -25,7 +25,7 @@ const telegramRecipient = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-?\d{5,20})$/;
 const socialChannel = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
-const sees = (u: Actor, lvl: string, department: string) =>
+export const sees = (u: Actor, lvl: string, department: string) =>
   u.role === "admin" || ((u.floor === "*" || u.floor === lvl) && (u.department === "*" || u.department === department));
 
 export const levelExists = async (db: Conn, code: string) => (await rows(db, "SELECT 1 FROM levels WHERE code=?", [code])).length > 0;

@@ -194,4 +194,19 @@ describe("office", () => {
       expect(run).toEqual({ started: 0, skipped: ["Write post"] });
     });
   });
+
+  it("shows a department overview only to people who may see that department", async () => {
+    const admin = await client("admin@x.test"), staff = await client("staff@x.test"), ops = await client("ops@x.test");
+    const level = (await admin("/api/org")).body[0].code;
+    const all = await admin(`/api/overview?level=${level}`);
+    expect(all.status).toBe(200);
+    expect(all.body.agents.length).toBeGreaterThan(0);
+    expect(all.body.server.cores).toBeGreaterThan(0);
+    expect(all.body.scope.name).toBe("All departments");
+    const finance = await admin(`/api/overview?level=${level}&department=finance`);
+    expect(finance.body.agents.every((a: any) => a.department === "finance")).toBe(true);
+    expect((await ops(`/api/overview?level=${level}&department=finance`)).status).toBe(404); // admin-department approver
+    expect((await ops(`/api/overview?level=${level}&department=admin`)).status).toBe(200);
+    expect((await staff(`/api/overview?level=${level}&department=admin`)).status).toBe(404);
+  });
 });

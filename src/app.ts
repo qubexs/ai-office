@@ -12,6 +12,7 @@ import { audit, exec, isStopped, json, marks, rows, type Db } from "./db.js";
 import { openCase, Problem, resolve, retry, type Actor } from "./engine.js";
 import { WORKFLOWS } from "./office.js";
 import { levelExists, orgRoutes } from "./org.js";
+import { overviewRoutes } from "./overview.js";
 import { listWorkers, summarizeWorkers } from "./runtime.js";
 import { settingsRoutes } from "./settings.js";
 import { authRoutes } from "./sso.js";
@@ -522,6 +523,7 @@ export function createApp(db: Db, config: Config) {
   });
 
   app.use("/api", orgRoutes(db, config));
+  app.use("/api", overviewRoutes(db, config));
   app.use("/api", settingsRoutes(db, config));
 
   app.post("/api/stop", async (req, res) => {

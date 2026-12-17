@@ -187,3 +187,16 @@ export async function api<T>(path: string, body?: object): Promise<T> {
   if (!res.ok) throw new ApiError(data.error ?? "request failed", res.status);
   return data as T;
 }
+
+export interface Overview {
+  scope: { level: string; department: string | null; name: string; stopped: boolean };
+  stats: { projects: number; openProjects: number; queued: number; running: number; failed: number; doneWeek: number;
+    pending: number; problems: number; tokens: number; cost: number; calls: number; currency: string };
+  agents: { id: string; title: string; purpose: string; department: string; manager: boolean;
+    state: "working" | "waiting" | "queued" | "idle" | "off"; task: string | null; caseId: number | null; node: string | null;
+    pending: number; queued: number; doneWeek: number; problems: number }[];
+  nodes: { id: string; name: string; host: string; state: string; online: boolean; departments: string[];
+    currentAgent: string | null; currentTask: string | null; processed: number; ageSeconds: number; startedAt: string }[];
+  server: { load: number; cores: number; memUsed: number; memTotal: number; processMem: number; uptime: number; dbBytes: number; queue: number; host: string };
+  activity: { at: string; actor: string; event: string; case_id: number; workflow: string }[];
+}
