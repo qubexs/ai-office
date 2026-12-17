@@ -6,14 +6,14 @@ import { useList } from "../useList";
 
 interface Draft {
   title: string; purpose: string; job: string; department: string; level: string;
-  may: string[]; sensitive: boolean; active: boolean;
+  may: string[]; sensitive: boolean; active: boolean; manager: boolean;
 }
 const fromAgent = (a: Agent): Draft => ({
   title: a.title, purpose: a.purpose ?? "", job: a.job, department: a.department, level: a.level,
-  may: [...a.may], sensitive: a.sensitive, active: a.active,
+  may: [...a.may], sensitive: a.sensitive, active: a.active, manager: a.manager,
 });
 const blank = (department: string): Draft => ({
-  title: "", purpose: "", job: "", department, level: "*", may: [], sensitive: false, active: true,
+  title: "", purpose: "", job: "", department, level: "*", may: [], sensitive: false, active: true, manager: false,
 });
 
 export function Agents({ me, levels, report }: { me: Me; levels?: Level[]; report: Report }) {
@@ -46,7 +46,7 @@ export function Agents({ me, levels, report }: { me: Me; levels?: Level[]; repor
             {agents.filter((a) => a.department === key).map((a) => (
               <li key={a.id} className={`card ${a.active ? "" : "off"}`}>
                 <div className="who">
-                  <strong>{a.title}</strong>
+                  <strong>{a.title}</strong>{a.manager && <> <Pill tone="info">Manager</Pill></>}
                   <small className="agent-id">id: {a.id}</small>
                   {a.purpose && <p className="purpose">{a.purpose}</p>}
                   <p>{a.job}</p>
@@ -104,7 +104,7 @@ function AgentDialog({ agent, templates, departments, levels, onClose, done }: {
     setDraft({
       title: t.title, purpose: t.purpose, job: t.job,
       department: departments.has(t.department) ? t.department : keys[0] ?? t.department,
-      level: t.level, may: [...t.may], sensitive: Boolean(t.sensitive), active: true,
+      level: t.level, may: [...t.may], sensitive: Boolean(t.sensitive), active: true, manager: Boolean(t.manager),
     });
   }
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -118,7 +118,7 @@ function AgentDialog({ agent, templates, departments, levels, onClose, done }: {
       title: draft.title, purpose: draft.purpose, job: draft.job,
       department: agent?.builtin ? agent.department : draft.department,
       level: agent?.builtin ? agent.level : draft.level,
-      may: draft.may, sensitive: draft.sensitive, active: draft.active,
+      may: draft.may, sensitive: draft.sensitive, active: draft.active, manager: draft.manager,
     });
   }
 
@@ -153,6 +153,8 @@ function AgentDialog({ agent, templates, departments, levels, onClose, done }: {
       </fieldset>
       <label className="check"><input type="checkbox" name="sensitive" checked={draft.sensitive}
         onChange={(e) => set("sensitive", e.target.checked)} />Handles sensitive data (local model only)</label>
+      <label className="check"><input type="checkbox" name="manager" checked={draft.manager}
+        onChange={(e) => set("manager", e.target.checked)} />Department manager (plans projects and gives tasks to the other agents)</label>
       <label className="check"><input type="checkbox" name="active" checked={draft.active}
         onChange={(e) => set("active", e.target.checked)} />Switched on</label>
       <p className="hint">Ready-made roles fill the name, purpose, instructions and skills for you. Money and delete work always needs a person to approve it.{agent && " Changing the instructions resets this agent's trust."}</p>

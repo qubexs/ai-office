@@ -34,7 +34,8 @@ const invoice = (no: string, total = "100.00") => ({ workflow: "invoice",
 
 beforeAll(async () => {
   await db.run("PRAGMA foreign_keys=OFF");
-  for (const t of ["users", "sessions", "cases", "actions", "agent_levels", "purchase_orders", "posted_invoices", "audit_log", "settings"])
+  for (const t of ["users", "sessions", "cases", "actions", "agent_levels", "purchase_orders", "posted_invoices", "audit_log", "settings",
+    "tasks", "projects", "departments", "levels", "agents"])
     await db.run(`DROP TABLE IF EXISTS ${t}`);
   await db.run("PRAGMA foreign_keys=ON");
   await migrate(db);
@@ -138,5 +139,59 @@ describe("office", () => {
     await work();
     const [row] = await rows<{ status: string }>(db, "SELECT status FROM cases WHERE id=?", [body.id]);
     expect(row!.status).toBe("queued");
+  });
+
+  describe("manager agents", () => {
+    let admin: Awaited<ReturnType<typeof client>>, staff: Awaited<ReturnType<typeof client>>;
+    let project: { id: number }, tasks = "";
+    beforeAll(async () => {
+      admin = await client("admin@x.test"); staff = await client("staff@x.test");
+      const { body: level } = await admin("/api/levels", { name: "Studio" });
+      await admin("/api/departments", { level: level.code, name: "Marketing" });
+      const dept = (await admin("/api/org")).body.find((l: any) => l.code === level.code).departments[0];
+      await admin("/api/agents", { title: "Writer", job: "Write copy.", department: dept.key, may: ["draft_document", "send_email"] });
+      project = (await admin("/api/projects", { name: "Launch", department_id: dept.id })).body;
+      tasks = `/api/projects/${project.id}/tasks`;
+    });
+
+    it("needs a manager before it can plan", async () => {
+      expect((await admin(`/api/projects/${project.id}/plan`, {})).status).toBe(409);
+      expect((await staff(`/api/projects/${project.id}/plan`, {})).status).toBe(403);
+    });
+
+    it("plans safe work, holds it until accepted, then runs it all", async () => {
+      const dept = (await admin("/api/projects")).body.find((p: any) => p.id === project.id).department;
+      const boss = { title: "Marketing lead", job: "Plan work.", department: dept, may: ["create_task"], manager: true };
+      expect((await admin("/api/agents", boss)).status).toBe(201);
+      expect((await admin(`/api/projects/${project.id}/plan`, {})).status).toBe(201);
+      const planned = (await admin(tasks)).body;
+      expect(planned.length).toBe(2); // writer and manager each get one task
+      expect(planned.every((t: any) => t.proposed === 1)).toBe(true);
+      // Sending and recipient work is never planned, even for an agent allowed to send.
+      expect(planned.map((t: any) => t.kind).sort()).toEqual(["create_task", "draft_document"]);
+
+      // Suggestions cannot run until a person accepts.
+      expect((await admin(`/api/tasks/${planned[0].id}/run`, {})).status).toBe(409);
+      expect((await admin(`/api/projects/${project.id}/run`, {})).body.started).toBe(0);
+      expect((await staff(`/api/projects/${project.id}/accept`, {})).status).toBe(403);
+      expect((await admin(`/api/projects/${project.id}/accept`, {})).body.accepted).toBe(2);
+      const run = (await admin(`/api/projects/${project.id}/run`, {})).body;
+      expect(run.started).toBe(2);
+      await work();
+      expect((await admin(tasks)).body.every((t: any) => t.case_id)).toBe(true);
+      // A new plan keeps work that already started and adds fresh suggestions only.
+      expect((await admin(`/api/projects/${project.id}/plan`, {})).status).toBe(201);
+      expect((await admin(tasks)).body.filter((t: any) => t.case_id).length).toBe(2);
+    });
+
+    it("skips a switched-off agent instead of stopping the project", async () => {
+      await admin(`/api/projects/${project.id}/discard`, {});
+      const writer = (await admin("/api/agents")).body.find((a: any) => a.title === "Writer");
+      await admin(tasks, { title: "Write post", agent: writer.id, kind: "draft_document" });
+      await admin(`/api/agents/${writer.id}`, { title: writer.title, job: writer.job, department: writer.department,
+        level: writer.level, may: writer.may, manager: false, active: false });
+      const run = (await admin(`/api/projects/${project.id}/run`, {})).body;
+      expect(run).toEqual({ started: 0, skipped: ["Write post"] });
+    });
   });
 });

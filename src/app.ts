@@ -521,7 +521,7 @@ export function createApp(db: Db, config: Config) {
     res.json({ ok: true });
   });
 
-  app.use("/api", orgRoutes(db));
+  app.use("/api", orgRoutes(db, config));
   app.use("/api", settingsRoutes(db, config));
 
   app.post("/api/stop", async (req, res) => {

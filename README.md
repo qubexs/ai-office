@@ -2,6 +2,14 @@
 
 Node.js 22, TypeScript, React (TSX), SQLite and background workers. A web app, one or more worker nodes and a database.
 
+## Department managers
+Mark an agent as **Department manager** (Hire agent, or the Team lead that comes built in for Admin). On a project page,
+**Ask manager to plan** makes the manager read the project and suggest tasks, each given to an agent in that department.
+Code checks every suggestion: the agent must exist in the department, be switched on and be allowed that work. Managers
+only plan drafts, filing, invites, task lists and CRM updates. Sending and recipients are always added by a person.
+Nothing runs until you **Accept** the suggestions; **Run all tasks** then starts every accepted task, and the normal
+approval rules still apply to each result. A switched-off agent's task is skipped, not blocking.
+
 ## Run normally on Windows (no Docker)
 
     npm ci

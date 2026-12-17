@@ -2,7 +2,9 @@
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { audit, exec, json, marks, rows, tx, type Conn, type Db } from "./db.js";
+import type { Config } from "./config.js";
 import { demote, loadAgent, openTask, Problem, promote, type Actor } from "./engine.js";
+import { planProject } from "./planner.js";
 import { EMAIL_KINDS, HIRE_TEMPLATES, KINDS, MONEY_KINDS, RECIPIENT_KINDS, TASK_KINDS, type Kind } from "./office.js";
 
 const id = z.coerce.number().int().positive();
@@ -29,9 +31,9 @@ const sees = (u: Actor, lvl: string, department: string) =>
 export const levelExists = async (db: Conn, code: string) => (await rows(db, "SELECT 1 FROM levels WHERE code=?", [code])).length > 0;
 
 interface Dept { id: number; level: string; key: string; name: string }
-interface ProjectRow { id: number; department_id: number; name: string; status: string; level: string; key: string }
+interface ProjectRow { id: number; department_id: number; name: string; description: string; status: string; level: string; key: string }
 
-export function orgRoutes(db: Db) {
+export function orgRoutes(db: Db, config: Config) {
   const router = express.Router();
   const me = (res: Response) => res.locals.user as Actor;
   const admin = (res: Response) => { if (me(res).role !== "admin") throw new Problem("admins only", 403); return me(res); };
@@ -39,7 +41,7 @@ export function orgRoutes(db: Db) {
 
   /** The project, only if this person may see it. */
   async function findProject(c: Conn, user: Actor, value: unknown): Promise<ProjectRow> {
-    const [p] = await rows<ProjectRow>(c, `SELECT p.id,p.department_id,p.name,p.status,d.level,d.key FROM projects p
+    const [p] = await rows<ProjectRow>(c, `SELECT p.id,p.department_id,p.name,p.description,p.status,d.level,d.key FROM projects p
       JOIN departments d ON d.id=p.department_id WHERE p.id=?`, [id.parse(value)]);
     if (!p || !sees(user, p.level, p.key)) throw new Problem("project not found", 404);
     return p;
@@ -175,7 +177,7 @@ export function orgRoutes(db: Db) {
 
   router.get("/projects/:id/tasks", async (req, res) => {
     const p = await findProject(db, me(res), req.params.id);
-    res.json(await rows(db, `SELECT t.id,t.title,t.details,t.agent,g.title agent_title,t.kind,t.recipient,t.case_id,
+    res.json(await rows(db, `SELECT t.id,t.title,t.details,t.agent,g.title agent_title,t.kind,t.recipient,t.case_id,t.proposed,
       k.status case_status, (SELECT a.status FROM actions a WHERE a.case_id=t.case_id ORDER BY a.id DESC LIMIT 1) action_status
       FROM tasks t LEFT JOIN cases k ON k.id=t.case_id LEFT JOIN agents g ON g.id=t.agent WHERE t.project_id=? ORDER BY t.id`, [p.id]));
   });
@@ -197,25 +199,73 @@ export function orgRoutes(db: Db) {
     res.status(201).json({ ok: true });
   });
 
-  interface TaskRow { id: number; project_id: number; title: string; details: string; agent: string; kind: Kind; recipient: string; case_id: number | null; created_by: number }
+  interface TaskRow { id: number; project_id: number; title: string; details: string; agent: string; kind: Kind; recipient: string; case_id: number | null; created_by: number; proposed: number }
   async function findTask(c: Conn, user: Actor, value: unknown) {
     const [t] = await rows<TaskRow>(c, "SELECT * FROM tasks WHERE id=?", [id.parse(value)]);
     if (!t) throw new Problem("task not found", 404);
     return { t, p: await findProject(c, user, t.project_id) };
   }
+  /** Opens the case for one task. Suggested tasks must be accepted first. */
+  async function startTask(c: Conn, user: Actor, t: TaskRow, p: ProjectRow) {
+    if (t.case_id) throw new Problem("this task was already given to the agent", 409);
+    if (t.proposed) throw new Problem("accept the manager's suggestion first", 409);
+    await checkAssignment(c, p, t.agent, t.kind);
+    const newCase = await openTask(c, { project: p.name, title: t.title, details: t.details, agent: t.agent, kind: t.kind, to: t.recipient },
+      p.key, p.level, user);
+    await exec(c, "UPDATE tasks SET case_id=? WHERE id=?", [newCase, t.id]);
+    await exec(c, "UPDATE projects SET status='active' WHERE id=? AND status='planned'", [p.id]);
+    return newCase;
+  }
   router.post("/tasks/:id/run", async (req, res) => {
     const user = me(res);
     const caseId = await tx(db, async (c) => {
       const { t, p } = await findTask(c, user, req.params.id);
-      if (t.case_id) throw new Problem("this task was already given to the agent", 409);
-      await checkAssignment(c, p, t.agent, t.kind);
-      const newCase = await openTask(c, { project: p.name, title: t.title, details: t.details, agent: t.agent, kind: t.kind, to: t.recipient },
-        p.key, p.level, user);
-      await exec(c, "UPDATE tasks SET case_id=? WHERE id=?", [newCase, t.id]);
-      await exec(c, "UPDATE projects SET status='active' WHERE id=? AND status='planned'", [p.id]);
-      return newCase;
+      return startTask(c, user, t, p);
     });
     res.status(201).json({ caseId });
+  });
+  router.post("/tasks/:id/accept", async (req, res) => {
+    manager(res);
+    const { t } = await findTask(db, me(res), req.params.id);
+    await exec(db, "UPDATE tasks SET proposed=0 WHERE id=? AND case_id IS NULL", [t.id]);
+    res.json({ ok: true });
+  });
+
+  // ---- Manager: plan a project, accept or drop the suggestions, run everything ----
+  router.post("/projects/:id/plan", async (req, res) => {
+    manager(res);
+    const p = await findProject(db, me(res), req.params.id);
+    res.status(201).json({ tasks: await planProject(db, config, me(res), p) });
+  });
+  router.post("/projects/:id/accept", async (req, res) => {
+    manager(res);
+    const p = await findProject(db, me(res), req.params.id);
+    const done = await exec(db, "UPDATE tasks SET proposed=0 WHERE project_id=? AND proposed=1 AND case_id IS NULL", [p.id]);
+    await audit(db, null, me(res).email, "plan_accepted", { projectId: p.id, tasks: done.affectedRows });
+    res.json({ accepted: done.affectedRows });
+  });
+  router.post("/projects/:id/discard", async (req, res) => {
+    manager(res);
+    const p = await findProject(db, me(res), req.params.id);
+    const done = await exec(db, "DELETE FROM tasks WHERE project_id=? AND proposed=1 AND case_id IS NULL", [p.id]);
+    res.json({ discarded: done.affectedRows });
+  });
+  router.post("/projects/:id/run", async (req, res) => {
+    const user = me(res);
+    const result = await tx(db, async (c) => {
+      const p = await findProject(c, user, req.params.id);
+      const todo = await rows<TaskRow>(c, "SELECT * FROM tasks WHERE project_id=? AND case_id IS NULL AND proposed=0 ORDER BY id", [p.id]);
+      let started = 0;
+      const skipped: string[] = [];
+      for (const t of todo) {
+        // A switched-off agent skips its task instead of stopping the whole project.
+        try { await startTask(c, user, t, p); started++; }
+        catch (e) { if (!(e instanceof Problem)) throw e; skipped.push(t.title); }
+      }
+      await audit(c, null, user.email, "project_run", { projectId: p.id, started, skipped });
+      return { started, skipped };
+    });
+    res.json(result);
   });
   router.post("/tasks/:id/delete", async (req, res) => {
     const user = me(res);
@@ -237,20 +287,20 @@ export function orgRoutes(db: Db) {
     title: name, job: z.string().trim().min(1).max(1000),
     purpose: z.string().trim().max(300).default(""),
     department: z.string().max(40), level: level.default("*"),
-    may: kinds, sensitive: z.boolean().default(false), active: z.boolean().default(true),
+    may: kinds, sensitive: z.boolean().default(false), active: z.boolean().default(true), manager: z.boolean().default(false),
   });
   async function checkPlace(c: Conn, body: z.infer<typeof agent>) {
     if (!(await rows(c, "SELECT 1 FROM departments WHERE key=?", [body.department])).length) throw new Problem("department not found");
     if (body.level !== "*" && !(await levelExists(c, body.level))) throw new Problem("level not found");
   }
   const values = (b: z.infer<typeof agent>) => [b.title, b.job, b.purpose, b.department, b.level, JSON.stringify(b.may),
-    b.sensitive || b.may.some((k) => MONEY_KINDS.includes(k)) ? 1 : 0, b.active ? 1 : 0];
+    b.sensitive || b.may.some((k) => MONEY_KINDS.includes(k)) ? 1 : 0, b.active ? 1 : 0, b.manager ? 1 : 0];
 
   router.get("/agents", async (_req, res) => {
-    const agents = await rows<{ id: string; may: string; sensitive: number; active: number; builtin: number }>(db, "SELECT * FROM agents ORDER BY department, title");
+    const agents = await rows<{ id: string; may: string; sensitive: number; active: number; builtin: number; is_manager: number }>(db, "SELECT * FROM agents ORDER BY department, title");
     const trust = await rows<{ agent: string; kind: string; level: string; streak: number }>(db,
       `SELECT agent,kind,level,streak FROM agent_levels WHERE agent IN (${marks(agents)})`, agents.map((a) => a.id));
-    res.json(agents.map((a) => ({ ...a, may: json<Kind[]>(a.may), sensitive: Boolean(a.sensitive), active: Boolean(a.active), builtin: Boolean(a.builtin),
+    res.json(agents.map((a) => ({ ...a, may: json<Kind[]>(a.may), sensitive: Boolean(a.sensitive), active: Boolean(a.active), builtin: Boolean(a.builtin), manager: Boolean(a.is_manager),
       trust: Object.fromEntries(trust.filter((t) => t.agent === a.id).map((t) => [t.kind, { level: t.level, streak: t.streak }])) })));
   });
   router.post("/agents", async (req, res) => {
@@ -261,7 +311,7 @@ export function orgRoutes(db: Db) {
       const base = slug(body.title) || "agent";
       let key = base;
       for (let n = 2; (await rows(c, "SELECT 1 FROM agents WHERE id=?", [key])).length; n++) key = `${base}-${n}`;
-      await exec(c, "INSERT INTO agents(id,title,job,purpose,department,level,may,sensitive,active) VALUES(?,?,?,?,?,?,?,?,?)", [key, ...values(body)]);
+      await exec(c, "INSERT INTO agents(id,title,job,purpose,department,level,may,sensitive,active,is_manager) VALUES(?,?,?,?,?,?,?,?,?,?)", [key, ...values(body)]);
       await audit(c, null, user.email, "agent_added", { agent: key, ...body });
     });
     res.status(201).json({ ok: true });
@@ -284,7 +334,7 @@ export function orgRoutes(db: Db) {
       // The built-in workflows rely on these agents staying where they are.
       if (old.builtin && (body.department !== old.department || body.level !== old.level))
         throw new Problem("a built-in agent cannot be moved", 409);
-      await exec(c, "UPDATE agents SET title=?, job=?, purpose=?, department=?, level=?, may=?, sensitive=?, active=? WHERE id=?", [...values(body), req.params.id]);
+      await exec(c, "UPDATE agents SET title=?, job=?, purpose=?, department=?, level=?, may=?, sensitive=?, active=?, is_manager=? WHERE id=?", [...values(body), req.params.id]);
       // New instructions mean the old track record no longer counts.
       if (old.job !== body.job)
         await exec(c, "UPDATE agent_levels SET level='trainee', streak=0, since=datetime('now') WHERE agent=?", [req.params.id]);

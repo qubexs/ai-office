@@ -21,6 +21,35 @@ const PAGES = { building: "Building", dashboard: "Dashboard", runtime: "Runtime 
   usage: "AI usage & cost", settings: "Settings" };
 export type Page = keyof typeof PAGES;
 
+/** Menu sections, in the order people use them. A section with no visible page is hidden. */
+const MENU: { title: string; pages: Page[] }[] = [
+  { title: "Workspace", pages: ["dashboard", "building"] },
+  { title: "Work", pages: ["approvals", "problems", "cases", "agents"] },
+  { title: "Communication", pages: ["social"] },
+  { title: "Finance", pages: ["accounting", "orders", "reports"] },
+  { title: "System", pages: ["runtime", "usage", "settings"] },
+];
+const ICONS: Record<Page, string> = {
+  dashboard: "M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z",
+  building: "M5 21V5l7-2 7 2v16M3 21h18M9 9h2M13 9h2M9 13h2M13 13h2M10 21v-4h4v4",
+  approvals: "M5 12l4.5 4.5L19 7",
+  problems: "M12 4l9 16H3zM12 10v4M12 17.5v.01",
+  cases: "M4 6h16M4 12h16M4 18h10",
+  agents: "M12 4v3M7 7h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2V9a2 2 0 012-2zM9.5 12v.01M14.5 12v.01M9 20h6",
+  social: "M20 12a8 8 0 01-11.5 7.2L4 20l1-4.2A8 8 0 1120 12z",
+  accounting: "M5 20V10M12 20V4M19 20v-7M3 20h18",
+  orders: "M7 4h10l2 4v12H5V8zM5 8h14M9 12h6",
+  reports: "M4 19l5-6 4 3 7-9M16 7h4v4",
+  runtime: "M4 6h16v5H4zM4 13h16v5H4zM7.5 8.5v.01M7.5 15.5v.01",
+  usage: "M12 3v18M16 7.5C16 6 14.2 5 12 5S8 6 8 7.7c0 4 8 2.3 8 6.5 0 1.600-1.800 2.800-4 2.800s-4-1.100-4-2.600",
+  settings: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.200l2-1.500-2-3.400-2.300 1a7 7 0 00-2-1.200L14.300 3h-4l-.4 2.700a7 7 0 00-2 1.200l-2.300-1-2 3.400 2 1.500a7 7 0 000 2.400l-2 1.500 2 3.400 2.300-1a7 7 0 002 1.200l.4 2.700h4l.4-2.700a7 7 0 002-1.200l2.300 1 2-3.400-2-1.500c.1-.4.100-.8.100-1.200z",
+};
+const Icon = ({ page }: { page: Page }) => (
+  <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d={ICONS[page]} />
+  </svg>
+);
+
 export function App() {
   const [me, setMe] = useState<Me | null>();
   const load = useCallback(() => api<Me>("/me").then((user) => {
@@ -77,17 +106,28 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
       <aside className="sidebar">
         <div className="brand"><span className="logo" aria-hidden="true"><i /><i /><i /></span>AI Office</div>
         <nav aria-label="Main">
-          {pages.map((p) => (
-            <a key={p} href={`#${p}`} aria-current={p === page ? "page" : undefined}>
-              {PAGES[p]}
-              {!!count[p] && <span className="count">{count[p]}</span>}
-            </a>
-          ))}
+          {MENU.map((group) => {
+            const visible = group.pages.filter((p) => pages.includes(p));
+            return visible.length > 0 && (
+              <section key={group.title} aria-label={group.title}>
+                <h2 className="nav-title">{group.title}</h2>
+                {visible.map((p) => (
+                  <a key={p} href={`#${p}`} aria-current={p === page ? "page" : undefined}>
+                    <Icon page={p} />
+                    <span className="nav-label">{PAGES[p]}</span>
+                    {!!count[p] && <span className={`count ${p}`}>{count[p]}</span>}
+                  </a>
+                ))}
+              </section>
+            );
+          })}
         </nav>
         <div className="account">
-          <strong>{me.email}</strong>
-          <span>{sentence(me.role)}{me.floor !== "*" && ` · ${me.floor}`}</span>
-          <button onClick={() => api("/logout", {}).then(reload, report)}>Sign out</button>
+          <span className="avatar" aria-hidden="true">{me.email[0]?.toUpperCase()}</span>
+          <div><strong>{me.email}</strong><span>{sentence(me.role)}{me.floor !== "*" && ` · ${me.floor}`}</span></div>
+          <button onClick={() => api("/logout", {}).then(reload, report)} aria-label="Sign out" title="Sign out">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>
+          </button>
         </div>
       </aside>
       <div className="content">

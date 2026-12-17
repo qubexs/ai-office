@@ -139,13 +139,19 @@ export async function migrate(db: Db): Promise<void> {
   if (!workerColumns.some((c) => c.name === "current_phase")) await db.run("ALTER TABLE worker_nodes ADD COLUMN current_phase TEXT");
   const agentColumns = await db.all<{ name: string }>("PRAGMA table_info(agents)");
   if (!agentColumns.some((c) => c.name === "purpose")) await db.run("ALTER TABLE agents ADD COLUMN purpose TEXT NOT NULL DEFAULT ''");
+  if (!agentColumns.some((c) => c.name === "is_manager")) {
+    await db.run("ALTER TABLE agents ADD COLUMN is_manager BOOLEAN NOT NULL DEFAULT 0");
+    await db.run("UPDATE agents SET is_manager=1 WHERE id='lead'");
+  }
+  const taskColumns = await db.all<{ name: string }>("PRAGMA table_info(tasks)");
+  if (!taskColumns.some((c) => c.name === "proposed")) await db.run("ALTER TABLE tasks ADD COLUMN proposed BOOLEAN NOT NULL DEFAULT 0");
   await db.run("INSERT OR IGNORE INTO settings VALUES('stopped','0')");
   await db.run("INSERT OR IGNORE INTO model_prices(model,input_per_million,output_per_million,currency) VALUES('fake-local',0,0,'USD')");
   await db.run("INSERT OR IGNORE INTO model_prices(model,input_per_million,output_per_million,currency) VALUES('fake-cloud',0,0,'USD')");
 
   for (const [name, a] of Object.entries(AGENTS)) {
-    await db.run("INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin) VALUES(?,?,?,?,?,?,?,1)",
-      [name, a.title, a.job, a.purpose, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0]);
+    await db.run("INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin,is_manager) VALUES(?,?,?,?,?,?,?,1,?)",
+      [name, a.title, a.job, a.purpose, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0, a.manager ? 1 : 0]);
     // Built-in agents that existed before purpose was stored get their description filled in.
     await db.run("UPDATE agents SET purpose=? WHERE id=? AND purpose=''", [a.purpose, name]);
   }

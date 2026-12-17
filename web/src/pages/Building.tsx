@@ -150,7 +150,7 @@ function QuickAgentDialog({ levels, level, department, onClose, done }: {
     <Modal title={`Add agent to ${department.name}`} submit="Add agent" onClose={onClose}
       onSubmit={(f) => api("/agents", {
         title: f.get("title"), purpose: f.get("purpose"), job: f.get("job"), department: department.key,
-        level: f.get("level"), may: f.getAll("may"), sensitive: f.has("sensitive"), active: f.has("active"),
+        level: f.get("level"), may: f.getAll("may"), sensitive: f.has("sensitive"), active: f.has("active"), manager: f.has("manager"),
       }).then(done)}>
       <label>Name<input name="title" maxLength={60} required autoFocus placeholder="Support agent" /></label>
       <label>Purpose<input name="purpose" maxLength={300} placeholder="Own Telegram media relationships" /></label>
@@ -166,6 +166,7 @@ function QuickAgentDialog({ levels, level, department, onClose, done }: {
         ))}
       </fieldset>
       <label className="check"><input type="checkbox" name="sensitive" />Handles sensitive data (local model only)</label>
+      <label className="check"><input type="checkbox" name="manager" />Department manager (plans projects)</label>
       <label className="check"><input type="checkbox" name="active" defaultChecked />Switched on</label>
       <p className="hint">A department can have as many agents as you need. Give each one its own instructions and permissions.</p>
     </Modal>
@@ -182,6 +183,7 @@ function LevelDialog({ onClose, refresh }: { onClose: () => void; refresh: () =>
 }
 
 function taskState(t: Task): [string, string] {
+  if (t.proposed) return ["Suggested", "info"];
   if (!t.case_id) return ["Not started", "idle"];
   if (t.case_status === "failed" || t.action_status === "failed" || t.action_status === "unknown") return ["Failed", "bad"];
   if (t.action_status === "blocked") return ["Blocked", "bad"];
@@ -195,10 +197,19 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
   const [tasks, reload] = useList<Task>(`/projects/${project.id}/tasks`, report);
   const [agents] = useList<Agent>("/agents", report);
   const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState("");
   const team = agents?.filter((a) => a.active && a.department === project.department && (a.level === "*" || a.level === level.code)
     && a.may.some((k) => TASK_KINDS.includes(k)));
   const update = () => { void reload(); refresh(); };
   const act = (path: string, body: object = {}) => api(path, body).then(update, report);
+  const hasManager = agents?.some((a) => a.active && a.manager && a.department === project.department && (a.level === "*" || a.level === level.code));
+  const suggested = tasks?.filter((t) => t.proposed && !t.case_id).length ?? 0;
+  const ready = tasks?.filter((t) => !t.proposed && !t.case_id).length ?? 0;
+  /** Planning calls the model, so it can take a while. */
+  const longAct = async (key: string, path: string) => {
+    setBusy(key);
+    try { await api(path, {}); update(); } catch (e) { report(e); } finally { setBusy(""); }
+  };
 
   return (
     <div className="floor">
@@ -221,8 +232,19 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
       <section aria-labelledby="tasks">
         <div className="heading">
           <h3 id="tasks">Tasks</h3>
-          <button className="primary" disabled={!team?.length} onClick={() => setAdding(true)}>Add task</button>
+          <div className="row">
+            {me.role !== "staff" && <button disabled={!hasManager || !!busy} title={hasManager ? "" : "Mark an agent in this department as manager first"}
+              onClick={() => longAct("plan", `/projects/${project.id}/plan`)}>{busy === "plan" ? "Manager is planning…" : "Ask manager to plan"}</button>}
+            <button disabled={!ready || !!busy} onClick={() => longAct("run", `/projects/${project.id}/run`)}>Run all tasks{ready ? ` (${ready})` : ""}</button>
+            <button className="primary" disabled={!team?.length} onClick={() => setAdding(true)}>Add task</button>
+          </div>
         </div>
+        {suggested > 0 && me.role !== "staff" && (
+          <p className="banner">The manager suggested {suggested} {suggested === 1 ? "task" : "tasks"}. Nothing runs until you accept.
+            {" "}<button className="primary" onClick={() => act(`/projects/${project.id}/accept`)}>Accept all</button>
+            {" "}<button onClick={() => act(`/projects/${project.id}/discard`)}>Discard</button></p>
+        )}
+        {me.role !== "staff" && !hasManager && agents && <p className="muted">Tip: mark one agent in {project.department_name} as department manager and it can plan this project for you.</p>}
         {team && !team.length && <p className="banner">No agent in {project.department_name} can take tasks yet. <a href="#agents">Add an agent</a>.</p>}
         {tasks?.length ? (
           <div className="card table">
@@ -238,7 +260,9 @@ function ProjectView({ me, level, project, refresh, report }: { me: Me; level: L
                       <td>{label === "Needs approval" ? <a href="#approvals"><Pill tone={tone}>{label}</Pill></a>
                         : label === "Blocked" || label === "Failed" ? <a href="#problems"><Pill tone={tone}>{label}</Pill></a> : <Pill tone={tone}>{label}</Pill>}</td>
                       <td className="end">{t.case_id ? <small>Case {t.case_id}</small> : <div className="row">
-                        <button className="primary" onClick={() => act(`/tasks/${t.id}/run`)}>Give to agent</button>
+                        {t.proposed && me.role !== "staff"
+                          ? <button className="primary" onClick={() => act(`/tasks/${t.id}/accept`)}>Accept</button>
+                          : <button className="primary" disabled={!!t.proposed} onClick={() => act(`/tasks/${t.id}/run`)}>Give to agent</button>}
                         <button onClick={() => act(`/tasks/${t.id}/delete`)}>Delete</button>
                       </div>}</td>
                     </tr>

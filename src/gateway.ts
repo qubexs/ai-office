@@ -99,5 +99,14 @@ function fake(system: string, data: Record<string, string>): string {
     return JSON.stringify({ vendor: find(/vendor:\s*([^\n]+)/i), invoice_no: find(/invoice no:\s*([\w-]+)/i),
       po: find(/\bPO:\s*([\w-]+)/i), amount: amount ? Number(amount.replaceAll(",", "")) : null });
   }
+  if (system.includes("OUTPUT=plan")) {
+    // One task per team member, using the first work type they may do.
+    const tasks = (data.team ?? "").split("\n").flatMap((line) => {
+      const [agent, title, , kinds] = line.split(" | ");
+      const kind = kinds?.split(",")[0];
+      return agent && kind ? [{ title: `${data.project}: ${title}`, details: `Part of ${data.project}.`, agent, kind }] : [];
+    });
+    return JSON.stringify({ tasks });
+  }
   return `[draft] ${system.match(/TASK: (.*)/)?.[1] ?? "reply"}`;
 }

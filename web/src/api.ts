@@ -7,7 +7,7 @@ export interface Action {
 export interface Case { id: number; workflow: string; floor: string; department: string; status: string; error: string | null; created_at: string }
 export interface Agent {
   id: string; title: string; job: string; purpose: string; department: string; level: string; may: string[];
-  sensitive: boolean; active: boolean; builtin: boolean; trust: Record<string, { level: string; streak: number }>;
+  sensitive: boolean; active: boolean; builtin: boolean; manager: boolean; trust: Record<string, { level: string; streak: number }>;
 }
 export interface Department { id: number; level: string; key: string; name: string; projects: number; open: number; agents: number }
 export interface Level { code: string; name: string; departments: Department[] }
@@ -17,7 +17,7 @@ export interface Project {
 }
 export interface Task {
   id: number; title: string; details: string; agent: string; agent_title: string | null; kind: string; recipient: string;
-  case_id: number | null; case_status: string | null; action_status: string | null;
+  case_id: number | null; case_status: string | null; action_status: string | null; proposed: number;
 }
 export interface LogEntry { at: string; actor: string; event: string; detail: unknown }
 export interface PurchaseOrder { po: string; vendor: string; amount: string }
@@ -113,7 +113,7 @@ export interface WhatsAppData {
 
 export interface HireTemplate {
   key: string; label: string; title: string; purpose: string; job: string;
-  department: string; level: string; may: string[]; sensitive?: boolean;
+  department: string; level: string; may: string[]; sensitive?: boolean; manager?: boolean;
 }
 export interface AuthProviders {
   password: boolean; qr: boolean;

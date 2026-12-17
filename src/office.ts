@@ -7,13 +7,13 @@ export type Kind =
   | "post_entry" | "payment" | "bank_change" | "delete";
 export type Level = "trainee" | "junior" | "senior";
 
-export interface Agent { title: string; job: string; purpose?: string; department: Department; may: Kind[]; sensitive?: boolean }
+export interface Agent { title: string; job: string; purpose?: string; department: Department; may: Kind[]; sensitive?: boolean; manager?: boolean }
 
 const agent = (department: Department, title: string, job: string, may: Kind[], sensitive = false, purpose = ""): Agent =>
   ({ department, title, job, may, sensitive, purpose });
 
 export const AGENTS: Record<string, Agent> = {
-  lead: agent("admin", "Team lead", "Split projects into tasks.", ["create_task"], false, "Turn a project into clear, assigned work."),
+  lead: { ...agent("admin", "Team lead", "Split projects into tasks.", ["create_task"], false, "Turn a project into clear, assigned work."), manager: true },
   whatsapp_intake: agent("communications", "WhatsApp intake agent", "Classify incoming WhatsApp messages and prepare safe replies.", ["draft_document", "send_whatsapp"], false,
     "Own WhatsApp intake: read incoming client reports, classify them and prepare replies."),
   social_monitor: agent("communications", "Social media monitor", "Monitor social conversations and prepare response tasks.", ["file_document", "create_task"], false,
@@ -47,9 +47,13 @@ export const MONEY_KINDS: Kind[] = ["post_entry", "payment", "bank_change"];
 /** Ready-made roles offered by "Hire agent". Departments can also be added in the Building page. */
 export interface HireTemplate {
   key: string; label: string; title: string; purpose: string; job: string;
-  department: string; level: string; may: Kind[]; sensitive?: boolean;
+  department: string; level: string; may: Kind[]; sensitive?: boolean; manager?: boolean;
 }
 export const HIRE_TEMPLATES: HireTemplate[] = [
+  { key: "department_manager", label: "Department manager", title: "Department manager",
+    purpose: "Plan each project into tasks and give every task to the right agent in the department.",
+    job: "Read the project, break it into small concrete tasks, and give each one to the agent whose purpose fits best. Never invent work nobody asked for.",
+    department: "admin", level: "*", may: ["create_task", "draft_document"], manager: true },
   { key: "telegram_media", label: "Telegram media relationship", title: "Telegram media relationship agent",
     purpose: "Own Telegram media relationships: watch channels and groups, build media contacts and send approved updates.",
     job: "Monitor Telegram media channels and groups. Build and keep relationships with media contacts. Draft updates and replies, and send them only after approval.",

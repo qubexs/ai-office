@@ -23,14 +23,22 @@ input, textarea, select { font-weight: 400; min-width: 0; } textarea { width: 10
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.1rem; padding: 18px 8px; color: white; }
 .logo { display: grid; gap: 3px; } .logo i { display: block; width: 18px; height: 4px; border-radius: 1px; background: #7d93ff; }
 .logo i:first-child { width: 12px; }
-.sidebar nav { display: grid; gap: 2px; }
-.sidebar nav a { display: flex; justify-content: space-between; align-items: center; color: inherit; text-decoration: none; padding: .5rem .7rem; border-radius: 6px; }
-.sidebar nav a:hover { background: #1d2d52; color: white; }
+.sidebar nav { display: grid; gap: 14px; overflow-y: auto; flex: 1; min-height: 0; padding: 4px 0 12px; scrollbar-width: thin; scrollbar-color: #33466f transparent; }
+.sidebar nav section { display: grid; gap: 1px; }
+.nav-title { margin: 0 0 4px; padding: 0 .7rem; font-size: .76rem; font-weight: 500; color: #7f8db0; }
+.sidebar nav a { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; padding: .46rem .7rem; border-radius: 6px; position: relative; }
+.sidebar nav a:hover { background: #1b2b50; color: white; }
 .sidebar nav a[aria-current] { background: #2a3d6b; color: white; font-weight: 500; }
+.sidebar nav a[aria-current]::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #7d93ff; }
+.nav-icon { width: 18px; height: 18px; flex: none; opacity: .8; } a[aria-current] .nav-icon { opacity: 1; color: #a9b8ff; }
+.nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count { background: #f0a92e; color: #2b1c00; font-size: .75rem; font-weight: 600; border-radius: 99px; padding: 0 .45rem; }
-.account { margin-top: auto; padding: 8px; display: grid; gap: 4px; font-size: .82rem; }
-.account strong { color: white; font-weight: 500; overflow-wrap: anywhere; }
-.account button { background: transparent; color: inherit; border-color: #33466f; margin-top: 6px; }
+.count.problems { background: #e5534b; color: white; }
+.account { display: flex; align-items: center; gap: 10px; padding: 12px 6px 0; border-top: 1px solid #25365e; font-size: .82rem; }
+.account > div { display: grid; min-width: 0; flex: 1; } .account span { color: #8f9cbd; }
+.avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #3a4f86; color: white; display: grid; place-items: center; font-weight: 600; }
+.account strong { color: white; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account button { background: transparent; color: #aab6d4; border-color: #33466f; padding: .35rem; display: grid; }
 
 .topbar { background: white; border-bottom: 1px solid var(--line); min-height: 60px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 28px; }
 .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .88rem; }
@@ -195,8 +203,9 @@ label.check { display: flex; align-items: center; gap: 8px; margin: .35rem 0; fo
   .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .sidebar { position: static; height: auto; padding-bottom: 8px; }
   .brand { padding: 12px 8px; }
-  .sidebar nav { display: flex; overflow-x: auto; } .sidebar nav a { white-space: nowrap; gap: 6px; }
-  .account { margin-top: 6px; display: flex; justify-content: space-between; align-items: center; } .account span { display: none; }
+  .sidebar nav { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; flex: none; } .sidebar nav section { display: flex; gap: 2px; }
+  .nav-title, .account > div { display: none; } .sidebar nav a { white-space: nowrap; gap: 7px; } .sidebar nav a[aria-current]::before { display: none; }
+  .account { margin-top: 6px; padding-top: 8px; justify-content: space-between; }
   .topbar, main { padding-left: 14px; padding-right: 14px; }
   .stats { grid-template-columns: 1fr 1fr; } .stats button:nth-child(3) { border-left: 0; }
   .kpi-grid { grid-template-columns: 1fr 1fr; }
