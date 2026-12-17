@@ -17,7 +17,7 @@ function Card({ action, level, canAct, done, report }: { action: Action; level: 
   const [body, setBody] = useState(payload.body ?? "");
   const [busy, setBusy] = useState(false);
 
-  async function send(verb: "approve" | "reject" | "retry", data: object = {}) {
+  async function send(verb: "approve" | "reject" | "retry" | "dismiss", data: object = {}) {
     setBusy(true);
     try {
       await api(`/actions/${id}/${verb}`, data);
@@ -55,10 +55,18 @@ function Card({ action, level, canAct, done, report }: { action: Action; level: 
           }}>Reject</button>
         </div>
       )}
-      {canAct && (action.status === "failed" || action.status === "unknown") && (
-        <button disabled={busy} onClick={() => {
-          if (window.confirm("Check the target system first. Send again?")) void send("retry");
-        }}>Retry</button>
+      {canAct && ["blocked", "failed", "unknown"].includes(action.status) && (
+        <div className="row">
+          {(action.status === "failed" || action.status === "unknown") && (
+            <button disabled={busy} onClick={() => {
+              if (window.confirm("Check the target system first. Send again?")) void send("retry");
+            }}>Retry</button>
+          )}
+          <button disabled={busy} className="danger" onClick={() => {
+            const reason = window.prompt("Why dismiss this problem? It will not be sent or approved.");
+            if (reason?.trim()) void send("dismiss", { reason });
+          }}>Dismiss</button>
+        </div>
       )}
     </article>
   );

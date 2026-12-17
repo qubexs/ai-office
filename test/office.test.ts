@@ -96,8 +96,13 @@ describe("office", () => {
     const admin = await client("admin@x.test");
     const { body } = await admin("/api/cases", invoice("I-2", "900.00"));
     await work();
-    const [row] = await rows<{ status: string }>(db, "SELECT status FROM actions WHERE case_id=?", [body.id]);
+    const [row] = await rows<{ id: number; status: string }>(db, "SELECT id,status FROM actions WHERE case_id=?", [body.id]);
     expect(row!.status).toBe("blocked");
+    const problems = (await admin("/api/actions?view=problems")).body;
+    expect(problems.some((p: any) => p.id === row!.id)).toBe(true);
+    expect((await admin(`/api/actions/${row!.id}/dismiss`, { reason: "Invoice amount does not match PO" })).status).toBe(200);
+    expect((await admin("/api/actions?view=problems")).body.some((p: any) => p.id === row!.id)).toBe(false);
+    expect((await admin(`/api/actions/${row!.id}/dismiss`, { reason: "Again" })).status).toBe(409);
   });
 
   it("hides other departments and other people's cases", async () => {

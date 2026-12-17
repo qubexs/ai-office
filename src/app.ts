@@ -9,7 +9,7 @@ import { z } from "zod";
 import { login, logout, session, setSessionCookie, SESSION_COOKIE } from "./auth.js";
 import type { Config } from "./config.js";
 import { audit, exec, isStopped, json, marks, rows, type Db } from "./db.js";
-import { openCase, Problem, resolve, retry, type Actor } from "./engine.js";
+import { dismiss, openCase, Problem, resolve, retry, type Actor } from "./engine.js";
 import { WORKFLOWS } from "./office.js";
 import { levelExists, orgRoutes } from "./org.js";
 import { overviewRoutes } from "./overview.js";
@@ -522,6 +522,11 @@ export function createApp(db: Db, config: Config) {
 
   app.post("/api/actions/:id/retry", async (req, res) => {
     await retry(db, me(res), id.parse(req.params.id));
+    res.json({ ok: true });
+  });
+  app.post("/api/actions/:id/dismiss", async (req, res) => {
+    const { reason } = z.object({ reason: z.string().trim().min(1).max(500) }).parse(req.body);
+    await dismiss(db, me(res), id.parse(req.params.id), reason);
     res.json({ ok: true });
   });
 

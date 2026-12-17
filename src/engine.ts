@@ -188,6 +188,20 @@ export async function retry(db: Db, user: Actor, actionId: number) {
   });
 }
 
+/** Remove a problem from the review queue without approving or sending it. */
+export async function dismiss(db: Db, user: Actor, actionId: number, reason: string) {
+  await tx(db, async (c) => {
+    const [a] = await rows<ActionRow>(c,
+      "SELECT a.*, k.department, k.floor, k.created_by FROM actions a JOIN cases k ON k.id=a.case_id WHERE a.id=?", [actionId]);
+    if (!a || !mayResolveAction(user, a))
+      throw new Problem("action not found", 404);
+    if (!["blocked", "failed", "unknown"].includes(a.status))
+      throw new Problem("only problem actions can be dismissed", 409);
+    await exec(c, "UPDATE actions SET status='dismissed', note=?, updated_at=datetime('now') WHERE id=?", [reason, a.id]);
+    await audit(c, a.case_id, user.email, "dismissed", { actionId, was: a.status, reason });
+  });
+}
+
 export async function promote(db: Db, user: Actor, agent: string, kind: string) {
   await tx(db, async (c) => {
     const [row] = await rows<{ level: Level; streak: number; days: number; clean: number | null }>(c,
