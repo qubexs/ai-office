@@ -442,6 +442,30 @@ dialog { max-height: calc(100vh - 32px); overflow-y: auto; }
 .result-log ul { margin: 8px 0 0; padding-left: 18px; font-size: .8rem; display: grid; gap: 4px; }
 :root.dark .result-box { background: #14213d; }
 :root.dark .result-field pre { background: #0d1730; border-color: #233254; }
+
+/* Approvals and Problems page layout, cards and modals */
+.view-toggle { display: flex; gap: 4px; background: #eef1f7; padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+.view-toggle button { border: 0; background: transparent; padding: .3rem .7rem; font-size: .8rem; border-radius: 6px; color: var(--muted); }
+.view-toggle button.primary { background: white; color: var(--accent); box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+.actions-container { display: grid; gap: 16px; }
+.actions-container.grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; }
+.actions-container.list { grid-template-columns: 1fr; max-width: 860px; }
+.action-card { display: grid; gap: 10px; margin: 0; background: #fbfcfe; }
+:root.dark .action-card { background: #111b33; }
+.error-note { background: #fdf2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 6px; padding: 7px 10px; font-size: .83rem; margin: 0; }
+:root.dark .error-note { background: #450a0a; border-color: #7f1d1d; color: #fca5a5; }
+.action-dl { display: grid; gap: 6px; margin: 0; }
+.action-dl div { display: flex; gap: 12px; font-size: .85rem; border-bottom: 1px dashed var(--line); padding-bottom: 4px; }
+.action-dl div:last-child { border: 0; padding-bottom: 0; }
+.action-dl dt { width: 7.5rem; flex-shrink: 0; color: var(--muted); font-weight: 500; }
+.action-dl dd { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
+.action-body-label { display: grid; gap: 4px; font-size: .85rem; font-weight: 500; color: var(--muted); }
+.action-body-label textarea { font-family: inherit; font-size: .88rem; width: 100%; margin-top: 2px; }
+.action-footer-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+button.danger.outline { background: transparent; color: #dc2626; border-color: #fca5a5; }
+button.danger.outline:hover:not(:disabled) { background: #fef2f2; border-color: #dc2626; }
+:root.dark button.danger.outline { color: #f87171; border-color: #7f1d1d; }
+:root.dark button.danger.outline:hover:not(:disabled) { background: #450a0a; border-color: #f87171; }
 dialog:has(.dialog-tabs) { width: min(680px, calc(100vw - 24px)); }
 .dialog-tabs { display: flex; gap: 6px; margin: 0 0 14px; padding: 6px; background: #eef1f7; border: 1px solid var(--line); border-radius: 12px; }
 .dialog-tab { flex: 1 1 160px; display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 400; white-space: normal; }
