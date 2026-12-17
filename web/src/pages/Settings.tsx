@@ -7,11 +7,14 @@ import { useData } from "../useList";
 /** Ready-made labels for the social platforms most offices add first. The endpoint is yours to fill in. */
 const PRESETS: { key: string; label: string; hint: string }[] = [
   { key: "x", label: "X / Twitter", hint: "Use your X API v2 post endpoint or an automation gateway." },
-  { key: "linkedin", label: "LinkedIn page", hint: "Use your LinkedIn posts endpoint or an automation gateway." },
+  { key: "linkedin", label: "LinkedIn", hint: "Use your LinkedIn posts endpoint or an automation gateway." },
   { key: "instagram", label: "Instagram", hint: "Instagram publishing needs a media container; point this at your gateway." },
-  { key: "facebook", label: "Facebook page", hint: "Use the page feed endpoint or an automation gateway." },
+  { key: "facebook", label: "Facebook", hint: "Use the page feed endpoint or an automation gateway." },
   { key: "tiktok", label: "TikTok", hint: "Point this at your TikTok publishing gateway." },
-  { key: "company-blog", label: "Company blog", hint: "Any internal endpoint that publishes a post." },
+  { key: "blog", label: "Blog", hint: "Any internal or external blog publishing endpoint." },
+  { key: "youtube", label: "YouTube", hint: "YouTube community post or video notification gateway." },
+  { key: "discord", label: "Discord", hint: "Discord webhook endpoint for channel notifications." },
+  { key: "slack", label: "Slack", hint: "Slack incoming webhook endpoint." },
 ];
 
 function Status({ ok, label }: { ok: boolean; label: string }) {
