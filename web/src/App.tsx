@@ -151,7 +151,7 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
             )}
           </div>
         </header>
-        <main>
+        <main key={page} className="page-enter">
           {me.stopped && <p className="banner">All agents are stopped. New work waits until an admin resumes them.</p>}
           {error && <p role="alert" className="banner error">{error}</p>}
           {page === "building" && <Building me={me} levels={levels} reload={reloadLevels} levelCode={levelCode} projectId={projectId} report={report} />}
