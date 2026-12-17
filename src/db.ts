@@ -126,6 +126,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS social_channels(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
     label TEXT NOT NULL, endpoint TEXT NOT NULL, token TEXT NOT NULL DEFAULT '', active BOOLEAN NOT NULL DEFAULT 1,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  // Extension modules added in Settings: webhook/API tools with subscriptions and free-form config.
+  `CREATE TABLE IF NOT EXISTS extensions(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'custom', description TEXT NOT NULL DEFAULT '',
+    endpoint TEXT NOT NULL DEFAULT '', token TEXT NOT NULL DEFAULT '', secret TEXT NOT NULL DEFAULT '',
+    events TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '{}', active BOOLEAN NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 ];
 
 export async function migrate(db: Db): Promise<void> {

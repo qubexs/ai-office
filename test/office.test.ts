@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import http from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { hashPassword } from "../src/auth.js";
@@ -35,7 +36,7 @@ const invoice = (no: string, total = "100.00") => ({ workflow: "invoice",
 beforeAll(async () => {
   await db.run("PRAGMA foreign_keys=OFF");
   for (const t of ["users", "sessions", "cases", "actions", "agent_levels", "purchase_orders", "posted_invoices", "audit_log", "settings",
-    "tasks", "projects", "departments", "levels", "agents"])
+    "tasks", "projects", "departments", "levels", "agents", "extensions", "social_channels"])
     await db.run(`DROP TABLE IF EXISTS ${t}`);
   await db.run("PRAGMA foreign_keys=ON");
   await migrate(db);
@@ -192,6 +193,84 @@ describe("office", () => {
         level: writer.level, may: writer.may, manager: false, active: false });
       const run = (await admin(`/api/projects/${project.id}/run`, {})).body;
       expect(run).toEqual({ started: 0, skipped: ["Write post"] });
+    });
+  });
+
+  describe("extension modules", () => {
+    it("adds, tests, updates, toggles and removes a module without code changes", async () => {
+      const admin = await client("admin@x.test"), staff = await client("staff@x.test");
+      expect((await staff("/api/extensions")).status).toBe(403);
+      expect((await staff("/api/extensions", { key: "x", label: "X" })).status).toBe(403);
+
+      const created = await admin("/api/extensions", {
+        key: "crm_bridge", label: "CRM Bridge", category: "CRM", description: "Sync deals",
+        endpoint: "", token: "tok-123", secret: "sec-456",
+        events: ["Case.Done", "task.done", "case.done"], config: { region: "my" }, active: true,
+      });
+      expect(created.status).toBe(201);
+      expect((await admin("/api/extensions", { key: "crm_bridge", label: "Duplicate" })).status).toBe(409);
+      expect((await admin("/api/extensions", { key: "bad_config", label: "Bad", config: "{oops" })).status).toBe(400);
+      expect((await admin("/api/extensions", { key: "bad_config", label: "Bad", config: "[1,2]" })).status).toBe(400);
+
+      const list = (await admin("/api/extensions")).body;
+      const ext = list.find((e: any) => e.key === "crm_bridge");
+      expect(ext.category).toBe("crm");
+      expect(ext.events).toEqual(["case.done", "task.done"]);
+      expect(ext.config).toEqual({ region: "my" });
+      expect(ext.tokenSet).toBe(true);
+      expect(ext.secretSet).toBe(true);
+      expect(ext.token).toBeUndefined();       // secrets never leave the server
+      expect(ext.secret).toBeUndefined();
+
+      // Editing with blank secrets keeps the saved ones; blank endpoint reports a useful test error.
+      const updated = await admin(`/api/extensions/${ext.id}`, {
+        label: "CRM Bridge 2", category: "crm", description: "", endpoint: "", token: "", secret: "",
+        events: "case.done, *", config: "{}", active: false,
+      });
+      expect(updated.status).toBe(200);
+      let current = (await admin("/api/extensions")).body.find((e: any) => e.id === ext.id);
+      expect(current.label).toBe("CRM Bridge 2");
+      expect(current.tokenSet).toBe(true);
+      expect(current.events).toEqual(["case.done", "*"]);
+      expect(current.active).toBe(false);
+      expect((await admin(`/api/extensions/${ext.id}/test`, {})).body.ok).toBe(false);
+
+      expect((await admin(`/api/extensions/${ext.id}/toggle`, {})).body).toEqual({ ok: true, active: true });
+
+      // Point it at a local endpoint and make sure the test call sends the headers and payload.
+      const received: any = {};
+      const target = http.createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk) => { body += chunk; });
+        req.on("end", () => {
+          received.auth = req.headers.authorization;
+          received.secret = req.headers["x-office-secret"];
+          received.extension = req.headers["x-office-extension"];
+          received.body = JSON.parse(body);
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end("{}");
+        });
+      });
+      await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", resolve));
+      try {
+        const port = (target.address() as AddressInfo).port;
+        expect((await admin(`/api/extensions/${ext.id}`, {
+          label: "CRM Bridge 2", category: "crm", description: "Sync deals",
+          endpoint: `http://127.0.0.1:${port}/hook`, token: "", secret: "",
+          events: "case.done, *", config: { region: "my" }, active: true,
+        })).status).toBe(200);
+        const tested = await admin(`/api/extensions/${ext.id}/test`, {});
+        expect(tested.body.ok).toBe(true);
+        expect(received.auth).toBe("Bearer tok-123");
+        expect(received.secret).toBe("sec-456");
+        expect(received.extension).toBe("crm_bridge");
+        expect(received.body).toMatchObject({ test: true, extension: "crm_bridge", event: "ping", config: { region: "my" } });
+      } finally {
+        target.close();
+      }
+
+      expect((await admin(`/api/extensions/${ext.id}/delete`, {})).status).toBe(200);
+      expect((await admin(`/api/extensions/${ext.id}/delete`, {})).status).toBe(404);
     });
   });
 

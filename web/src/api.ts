@@ -127,6 +127,11 @@ export interface SocialChannel {
 export interface AdminChannel extends SocialChannel {
   endpoint: string; tokenHint: string; createdAt: string;
 }
+export interface ExtensionModule {
+  id: number; key: string; label: string; category: string; description: string;
+  endpoint: string; tokenSet: boolean; tokenHint: string; secretSet: boolean; secretHint: string;
+  events: string[]; config: Record<string, unknown>; active: boolean; createdAt: string; updatedAt: string;
+}
 export interface ModelPrice {
   model: string; input: number; output: number; currency: string; updatedAt?: string;
 }

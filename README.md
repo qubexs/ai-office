@@ -138,6 +138,25 @@ service) when the platform needs media uploads or multi-step publishing. Channel
 never sent to the browser. **Test** sends one request marked `test: true`, which your endpoint should ignore.
 Without an endpoint the action is recorded only, so nothing is published by accident.
 
+## Extension modules (Settings)
+
+Modules make the office extensible without code changes. Open **Settings -> Extensions -> Add module**
+(or pick a preset such as Slack, Discord, Zapier, Make, n8n, HubSpot, Notion, Airtable, Google Sheets,
+Google Calendar, Microsoft 365, Stripe, Xero, MCP tool server or a custom API). Each module is stored in
+the `extensions` table and has:
+
+- a unique **key**, name, category and description;
+- an optional **POST endpoint** that receives JSON `{ test, extension, event, at, config }`;
+- an optional **bearer token** (`Authorization: Bearer ...`) and **signing secret** (`x-office-secret`);
+- **subscribed events** such as `case.done, task.done, problem.raised` or `*` for everything;
+- free-form **JSON config** for module-specific settings;
+- an on/off switch.
+
+**Test** sends one call marked `test: true` with body `{ test: true, extension, event: "ping", at, config }`;
+the endpoint should ignore it. Tokens and secrets stay in SQLite and are never sent back to the browser.
+Switched-on modules subscribed to an event are available to new features through `subscribedExtensions(db, event)`
+in `src/extensions.ts`, so new integrations can be added as data instead of schema or UI changes.
+
 ## AI usage, tokens and cost
 
 Open **AI usage & cost** (admins) for calls, input/output tokens, cost and a daily chart, grouped by model,

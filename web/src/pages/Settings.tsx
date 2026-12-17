@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { api, type AdminChannel, type ModelPrice, type SettingsData } from "../api";
+import { api, type AdminChannel, type ExtensionModule, type ModelPrice, type SettingsData } from "../api";
 import type { Report } from "../App";
+import { EXTENSION_PRESETS, type ExtensionPreset } from "../extensionPresets";
 import { SOCIAL_PRESETS as PRESETS } from "../socialPresets";
 import { Modal, Pill, sentence, when } from "../ui";
-import { useData } from "../useList";
+import { useData, useList } from "../useList";
 
 type SettingsTab = "ai" | "social" | "integrations" | "general" | "advanced";
 
@@ -58,10 +59,52 @@ function ChannelDialog({ channel, preset, onClose, done }: {
   );
 }
 
+function ExtensionDialog({ module, preset, onClose, done }: {
+  module?: ExtensionModule; preset?: ExtensionPreset; onClose: () => void; done: () => void;
+}) {
+  const categories = ["automation", "messaging", "collaboration", "crm", "docs", "storage", "calendar", "productivity", "finance", "ai", "custom"];
+  const moduleConfig = module?.config && Object.keys(module.config).length ? JSON.stringify(module.config, null, 2) : "";
+  return (
+    <Modal title={module ? `Edit ${module.label}` : "Add an extension module"} submit={module ? "Save module" : "Add module"}
+      onClose={onClose} onSubmit={(f) => api(module ? `/extensions/${module.id}` : "/extensions", {
+        ...(module ? {} : { key: String(f.get("key") ?? "").trim().toLowerCase() }),
+        label: f.get("label"), category: f.get("category"), description: f.get("description"),
+        endpoint: f.get("endpoint"), token: f.get("token"), secret: f.get("secret"),
+        events: String(f.get("events") ?? ""), config: String(f.get("config") ?? "{}"), active: f.has("active"),
+      }).then(done)}>
+      {!module && (
+        <label>Module key<input name="key" defaultValue={preset?.key} maxLength={40} required autoFocus
+          pattern="[a-z0-9][a-z0-9_-]*" placeholder="slack" />
+          <small className="hint">A unique id for this module, used in event payloads and logs.</small></label>
+      )}
+      <label>Name<input name="label" defaultValue={module?.label ?? preset?.label} maxLength={80} required placeholder="Slack notifications" /></label>
+      <label>Category<input name="category" list="extension-categories" defaultValue={module?.category ?? preset?.category ?? "custom"}
+        maxLength={40} placeholder="automation" /></label>
+      <datalist id="extension-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+      <label>Description<input name="description" defaultValue={module?.description ?? preset?.description ?? ""}
+        maxLength={300} placeholder="What this module connects to" /></label>
+      <label>POST endpoint<input name="endpoint" defaultValue={module?.endpoint ?? ""} maxLength={500}
+        placeholder="https://hooks.example.com/office" />
+        <small className="hint">{preset?.hint ?? "Any endpoint that accepts JSON { test, extension, event, config }."} Your endpoint should ignore requests with test=true.</small></label>
+      <label>Bearer token<input name="token" type="password" maxLength={4000} autoComplete="new-password"
+        placeholder={module?.tokenSet ? `Saved ${module.tokenHint} — leave blank to keep` : "Optional"} /></label>
+      <label>Signing secret<input name="secret" type="password" maxLength={4000} autoComplete="new-password"
+        placeholder={module?.secretSet ? `Saved ${module.secretHint} — leave blank to keep` : "Optional — sent as x-office-secret"} /></label>
+      <label>Subscribed events<input name="events" defaultValue={module ? module.events.join(", ") : preset?.events ?? ""}
+        maxLength={500} placeholder="case.done, task.done, * " />
+        <small className="hint">Comma-separated event names, or <code>*</code> for everything. New features can emit events without schema changes.</small></label>
+      <label>JSON config<textarea name="config" rows={3} defaultValue={moduleConfig}
+        placeholder={'{ "channel": "#ops", "format": "compact" }'} /></label>
+      <label className="check"><input type="checkbox" name="active" defaultChecked={module ? module.active : true} />Switched on</label>
+      <p className="hint">Modules are stored in SQLite and can be added, edited, tested or removed at any time — no code change or redeploy needed.</p>
+    </Modal>
+  );
+}
+
 const TABS: { key: SettingsTab; label: string; sub: string }[] = [
   { key: "ai", label: "AI Providers", sub: "Models & prices" },
   { key: "social", label: "Social Media", sub: "Channels & platforms" },
-  { key: "integrations", label: "Extensions", sub: "Mail, webhook, bots" },
+  { key: "integrations", label: "Extensions", sub: "Modules, mail & webhooks" },
   { key: "general", label: "General", sub: "Office & sign-in" },
   { key: "advanced", label: "Advanced", sub: "System & limits" },
 ];
@@ -71,6 +114,9 @@ export function Settings({ report }: { report: Report }) {
   const [data, reload] = useData<SettingsData>("/settings", report);
   const [dialog, setDialog] = useState<{ channel?: AdminChannel; preset?: (typeof PRESETS)[number] }>();
   const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
+  const [extensions, reloadExtensions] = useList<ExtensionModule>("/extensions", report);
+  const [extDialog, setExtDialog] = useState<{ module?: ExtensionModule; preset?: ExtensionPreset }>();
+  const [extTested, setExtTested] = useState<Record<number, { ok: boolean; text: string }>>({});
 
   if (!data) return <p>Loading settings…</p>;
 
@@ -85,15 +131,27 @@ export function Settings({ report }: { report: Report }) {
     }
   }
 
+  async function testExtension(module: ExtensionModule) {
+    setExtTested((t) => ({ ...t, [module.id]: { ok: true, text: "Sending a test…" } }));
+    try {
+      const answer = await api<{ ok: boolean; note?: string; error?: string; status?: number }>(`/extensions/${module.id}/test`, {});
+      setExtTested((t) => ({ ...t, [module.id]: { ok: answer.ok,
+        text: answer.ok ? answer.note ?? "The endpoint answered." : answer.error ?? answer.note ?? "The endpoint did not answer." } }));
+    } catch (error) {
+      setExtTested((t) => ({ ...t, [module.id]: { ok: false, text: (error as Error).message } }));
+    }
+  }
+
   const { ai, integrations, signIn } = data;
   const models = [...new Set(data.prices.map((p) => p.model))];
   const connectedChannels = data.channels.filter((c) => c.active).length;
+  const activeExtensions = extensions?.filter((m) => m.active).length ?? 0;
 
   return (
     <>
       <div className="heading">
         <p className="muted">Configure AI providers, social platforms, extensions, sign-in and office settings. Secrets stay on the server; this page only shows whether they are set.</p>
-        <button onClick={() => void reload()}>Refresh</button>
+        <button onClick={() => { void reload(); void reloadExtensions(); }}>Refresh</button>
       </div>
 
       <div className="settings-tabs" role="tablist" aria-label="Settings sections">
@@ -103,6 +161,7 @@ export function Settings({ report }: { report: Report }) {
             <strong>{item.label}</strong>
             <small>{item.sub}</small>
             {item.key === "social" && connectedChannels > 0 && <span className="tab-count">{connectedChannels}</span>}
+            {item.key === "integrations" && activeExtensions > 0 && <span className="tab-count">{activeExtensions}</span>}
           </button>
         ))}
       </div>
@@ -222,29 +281,74 @@ export function Settings({ report }: { report: Report }) {
       )}
 
       {tab === "integrations" && (
-        <div className="columns settings-columns">
+        <>
           <section className="card">
-            <div className="card-head"><h3>WhatsApp, Telegram and Threads</h3></div>
-            <div className="status-line"><span>WhatsApp Cloud API</span><strong>{integrations.whatsapp.configured ? "connected" : "recorded only"}</strong>
-              <small>{integrations.whatsapp.phoneNumberId ?? "no phone number id"} · {integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
-            <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "recorded only"}</strong>
-              <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
-            <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "recorded only"}</strong>
-              <small>{integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
-            <p className="hint">Tokens in <code>.env</code> are never shown here. Without credentials the action is recorded and waits for a person, so nothing is sent by accident.</p>
+            <div className="card-head">
+              <h3>Extension modules</h3>
+              <button className="primary" onClick={() => setExtDialog({})}>Add module</button>
+            </div>
+            <p className="hint">Add webhook, API, CRM, storage or automation modules whenever you need them. Every module can receive JSON POST calls with an optional bearer token and signing secret, subscribe to office events, and carry its own JSON config. Presets are just a starting point — edit any field before saving.</p>
+            <div className="preset-row">
+              {EXTENSION_PRESETS.map((preset) => (
+                <button key={preset.key} type="button" onClick={() => setExtDialog({ preset })}>+ {preset.label}</button>
+              ))}
+            </div>
+            {extensions === undefined ? <p className="report-empty">Loading modules…</p> : extensions.length ? (
+              <div className="channel-list">
+                {extensions.map((m) => (
+                  <div key={m.id} className={`channel extension ${m.active ? "" : "off"}`}>
+                    <div>
+                      <div className="row"><strong>{m.label}</strong><Pill tone={m.active ? "ok" : "idle"}>{m.active ? m.category : `${m.category} · off`}</Pill></div>
+                      <small className="agent-id">key: {m.key}</small>
+                      {m.description && <small>{m.description}</small>}
+                      <code className="channel-endpoint">{m.endpoint || "no endpoint yet"}</code>
+                      <small>{m.tokenSet ? `Token saved ${m.tokenHint}` : "No token"} · {m.secretSet ? `Secret saved ${m.secretHint}` : "No signing secret"}</small>
+                      {!!m.events.length && (
+                        <div className="event-row">
+                          <span className="hint">Events:</span>
+                          {m.events.map((event) => <span key={event} className="event-chip">{event}</span>)}
+                        </div>
+                      )}
+                      {!!Object.keys(m.config).length && <code className="ext-config">{JSON.stringify(m.config)}</code>}
+                      {extTested[m.id] && <small className={extTested[m.id].ok ? "ok-text" : "error"}>{extTested[m.id].text}</small>}
+                    </div>
+                    <div className="row">
+                      <button onClick={() => void testExtension(m)}>Test</button>
+                      <button onClick={() => api(`/extensions/${m.id}/toggle`, {}).then(() => void reloadExtensions(), report)}>{m.active ? "Disable" : "Enable"}</button>
+                      <button onClick={() => setExtDialog({ module: m })}>Edit</button>
+                      <button onClick={() => window.confirm(`Delete the ${m.label} module?`) &&
+                        api(`/extensions/${m.id}/delete`, {}).then(() => void reloadExtensions(), report)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="report-empty">No extension modules yet. Add one above or pick a preset — Slack, Zapier, MCP, Google Sheets and more.</p>}
           </section>
 
-          <section className="card">
-            <div className="card-head"><h3>Mail, webhook and extensions</h3></div>
-            <div className="status-line"><span>Mail provider</span><strong>{sentence(integrations.mail.provider)}</strong>
-              <small>{integrations.mail.provider === "gmail" ? (integrations.mail.gmailReady ? "Google credentials ready" : "Google credentials incomplete") :
-                integrations.mail.provider === "outlook" ? (integrations.mail.outlookReady ? "Microsoft credentials ready" : "Microsoft credentials incomplete") : "drafts are recorded only"}</small></div>
-            <div className="status-line"><span>Webhook</span><strong>{integrations.webhook.configured ? integrations.webhook.host : "not connected"}</strong>
-              <small>{integrations.webhook.secretSet ? "signing secret set" : "set WEBHOOK_SECRET"}</small></div>
-            <p className="hint">Everything else (CRM, accounting, calendar, sending) goes to <code>WEBHOOK_URL</code> with an HMAC signature and an idempotency key.</p>
-            <p className="hint">Custom social channel endpoints are managed in the <button type="button" className="link-btn" onClick={() => setTab("social")}>Social Media tab</button>.</p>
-          </section>
-        </div>
+          <div className="columns settings-columns" style={{ marginTop: 16 }}>
+            <section className="card">
+              <div className="card-head"><h3>Built-in messaging connectors</h3></div>
+              <div className="status-line"><span>WhatsApp Cloud API</span><strong>{integrations.whatsapp.configured ? "connected" : "recorded only"}</strong>
+                <small>{integrations.whatsapp.phoneNumberId ?? "no phone number id"} · {integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
+              <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "recorded only"}</strong>
+                <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
+              <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "recorded only"}</strong>
+                <small>{integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
+              <p className="hint">Tokens in <code>.env</code> are never shown here. Without credentials the action is recorded and waits for a person, so nothing is sent by accident.</p>
+            </section>
+
+            <section className="card">
+              <div className="card-head"><h3>Mail &amp; webhook gateway</h3></div>
+              <div className="status-line"><span>Mail provider</span><strong>{sentence(integrations.mail.provider)}</strong>
+                <small>{integrations.mail.provider === "gmail" ? (integrations.mail.gmailReady ? "Google credentials ready" : "Google credentials incomplete") :
+                  integrations.mail.provider === "outlook" ? (integrations.mail.outlookReady ? "Microsoft credentials ready" : "Microsoft credentials incomplete") : "drafts are recorded only"}</small></div>
+              <div className="status-line"><span>Webhook</span><strong>{integrations.webhook.configured ? integrations.webhook.host : "not connected"}</strong>
+                <small>{integrations.webhook.secretSet ? "signing secret set" : "set WEBHOOK_SECRET"}</small></div>
+              <p className="hint">Everything else (CRM, accounting, calendar, sending) goes to <code>WEBHOOK_URL</code> with an HMAC signature and an idempotency key.</p>
+              <p className="hint">Need more services without touching <code>.env</code>? Add an <strong>extension module</strong> above — each gets its own endpoint, token, secret, events and config in SQLite. Social platforms are managed in the <button type="button" className="link-btn" onClick={() => setTab("social")}>Social Media tab</button>.</p>
+            </section>
+          </div>
+        </>
       )}
 
       {tab === "general" && (
@@ -309,6 +413,8 @@ export function Settings({ report }: { report: Report }) {
 
       {dialog && <ChannelDialog channel={dialog.channel} preset={dialog.preset}
         onClose={() => setDialog(undefined)} done={() => { setDialog(undefined); void reload(); }} />}
+      {extDialog && <ExtensionDialog module={extDialog.module} preset={extDialog.preset}
+        onClose={() => setExtDialog(undefined)} done={() => { setExtDialog(undefined); void reloadExtensions(); }} />}
     </>
   );
 }
