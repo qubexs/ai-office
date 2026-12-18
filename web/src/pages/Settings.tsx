@@ -295,8 +295,8 @@ export function Settings({ report }: { report: Report }) {
 
           <section className="card">
             <div className="card-head">
-              <h3>Environment AI configuration (.env)</h3>
-              <Pill tone={ai.mode === "live" ? "ok" : "warn"}>{sentence(ai.mode)} mode</Pill>
+              <h3>Live AI configuration (.env)</h3>
+              <Pill tone="ok">Live mode</Pill>
             </div>
             <div className="columns settings-columns">
               <div className="provider-card">
