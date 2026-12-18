@@ -1,0 +1,4 @@
+# Keep shell scripts LF so they run on Linux/macOS, and Windows launchers CRLF.
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

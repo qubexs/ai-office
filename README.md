@@ -2,6 +2,23 @@
 
 Node.js 22, TypeScript, React (TSX), SQLite and background workers. A web app, one or more worker nodes and a database.
 
+## Quick start (one click)
+
+| Platform | Start everything | Stop |
+|---|---|---|
+| Windows (native) | double-click `start.bat` | close the two "AI Office" windows |
+| Linux / macOS / Git Bash | `./start.sh` | `Ctrl+C` |
+| Windows + Docker | double-click `start-docker.bat` | `docker compose down` |
+| Linux / macOS + Docker | `./start-docker.sh` | `docker compose down` |
+
+The native scripts install dependencies if missing, create `.env` from `.env.example` with an absolute
+`DATABASE_URL`, build the app if needed, run migrations, then start the web app and a worker.
+On first run, create your admin login with:
+
+    NEW_PASSWORD=change-me npm run user -- you@company.com admin "*"
+
+(Windows `cmd`: `set NEW_PASSWORD=change-me && npm run user -- you@company.com admin "*"`)
+
 ## Department managers
 Mark an agent as **Department manager** (Hire agent, or the Team lead that comes built in for Admin). On a project page,
 **Ask manager to plan** makes the manager read the project and suggest tasks, each given to an agent in that department.
