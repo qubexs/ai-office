@@ -36,8 +36,14 @@ export function createWhatsAppExtensionRouter() {
       console.log("WhatsApp Web Client is ready!");
     });
 
-    client.on("authenticated", () => {
-      console.log("WhatsApp Client authenticated!");
+    client.on("message", async (msg: any) => {
+      try {
+        // When an incoming message arrives via whatsapp-web.js
+        // We can optionally ingest it into the office cases system if db/config is accessible, or log it
+        console.log("WhatsApp message received from:", msg.from, msg.body);
+      } catch (e) {
+        console.error("Failed to handle incoming WhatsApp message", e);
+      }
     });
 
     client.on("auth_failure", (msg: string) => {

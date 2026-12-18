@@ -537,7 +537,7 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", extensionRoutes(db, config));
   app.use("/api", aiProviderRoutes(db, config));
   app.use("/api", skillCollectionRoutes(db, config));
-   app.use("/api", createWhatsAppExtensionRouter());
+   app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter());
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);

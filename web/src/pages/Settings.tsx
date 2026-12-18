@@ -5,6 +5,7 @@ import { AI_PROVIDER_PRESETS, type AIProviderPreset } from "../aiProviderPresets
 import { EXTENSION_PRESETS, type ExtensionPreset } from "../extensionPresets";
 import { SOCIAL_PRESETS as PRESETS } from "../socialPresets";
 import { Modal, Pill, sentence, when } from "../ui";
+import { WhatsAppQRLogin } from "./WhatsAppQR";
 import { useData, useList } from "../useList";
 
 type SettingsTab = "ai" | "social" | "integrations" | "general" | "advanced";
@@ -449,6 +450,8 @@ export function Settings({ report }: { report: Report }) {
               </div>
             ) : <p className="report-empty">No extension modules yet. Add one above or pick a preset — Slack, Zapier, MCP, Google Sheets and more.</p>}
           </section>
+
+          <WhatsAppQRLogin report={report} />
 
           <div className="columns settings-columns" style={{ marginTop: 16 }}>
             <section className="card">

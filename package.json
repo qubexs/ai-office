@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && vite build web",
+    "build": "tsc -p tsconfig.json && tsc -p web/tsconfig.json --noEmit && vite build web",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "test": "vitest run",
     "migrate": "node --env-file-if-exists=.env dist/cli.js migrate",

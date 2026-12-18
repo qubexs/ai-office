@@ -3,6 +3,7 @@ import { api, type AdminChannel, type Level, type Me, type WhatsAppData } from "
 import type { Report } from "../App";
 import { SOCIAL_PRESETS, type SocialPreset } from "../socialPresets";
 import { Empty, Modal, Pill, sentence, when } from "../ui";
+import { WhatsAppQRLogin } from "./WhatsAppQR";
 import { useData, useList } from "../useList";
 import { TONE } from "./Dashboard";
 
@@ -215,6 +216,8 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
               </table>
             ) : <Empty title="No WhatsApp reports yet">Incoming webhook messages appear here. Use the simulator above to test the flow locally.</Empty>}
           </section>
+
+          <WhatsAppQRLogin report={report} />
         </>
       )}
 
