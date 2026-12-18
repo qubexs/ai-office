@@ -7,3 +7,6 @@ web/dist/
 *.db-wal
 *.zip
 coverage/
+# WhatsApp Web linked-device session created by whatsapp-web.js
+.wwebjs_auth/
+.wwebjs_cache/
