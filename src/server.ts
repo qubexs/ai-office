@@ -2,6 +2,16 @@ import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { connect } from "./db.js";
 
+// Third-party libraries (whatsapp-web.js/puppeteer in particular) can reject
+// promises from internal event handlers. Log them instead of killing the web
+// server - a WhatsApp session problem must never take down the office app.
+process.on("unhandledRejection", (reason) => {
+  console.error("[server] unhandled promise rejection:", reason);
+});
+process.on("uncaughtException", (error) => {
+  console.error("[server] uncaught exception:", error);
+});
+
 const config = loadConfig();
 const db = connect(config.DATABASE_URL);
 const server = createApp(db, config).listen(config.PORT, config.HOST, () =>

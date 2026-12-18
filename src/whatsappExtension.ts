@@ -3,25 +3,57 @@ import pkg from "whatsapp-web.js";
 const { Client, LocalAuth } = pkg;
 import qrcode from "qrcode";
 
+/**
+ * WhatsApp Web (linked-device) QR session.
+ * This only manages WhatsApp chats inside the Node process - it is completely
+ * separate from the AI Office sign-in / session cookie.
+ */
 export function createWhatsAppExtensionRouter() {
   const router = Router();
   let client: any = null;
   let qrCodeData = "";
-  let clientStatus = "disconnected"; // disconnected, qr_ready, connected
+  let clientStatus = "disconnected"; // disconnected | initializing | qr_ready | connected
+  let starting = false;
+
+  function resetClient() {
+    const old = client;
+    client = null;
+    qrCodeData = "";
+    starting = false;
+    if (old) {
+      try {
+        Promise.resolve(old.destroy()).catch(() => {});
+      } catch {
+        // ignore destroy errors on an already dead browser
+      }
+    }
+  }
 
   // Initialize WhatsApp client
   function initClient() {
-    if (client) return;
+    if (client || starting) return;
+    starting = true;
     clientStatus = "initializing";
-    client = new Client({
-      authStrategy: new LocalAuth({ clientId: "ai-office-whatsapp" }),
-      puppeteer: {
-        headless: true,
-        args: ["--no-sandbox", "--disable-setuid-sandbox"]
-      }
-    });
 
-    client.on("qr", async (qr: string) => {
+    let c: any;
+    try {
+      c = new Client({
+        authStrategy: new LocalAuth({ clientId: "ai-office-whatsapp" }),
+        authTimeoutMs: 60_000,
+        puppeteer: {
+          headless: true,
+          args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+        },
+      });
+    } catch (err) {
+      console.error("Failed to create WhatsApp client:", err);
+      starting = false;
+      clientStatus = "disconnected";
+      return;
+    }
+    client = c;
+
+    c.on("qr", async (qr: string) => {
       try {
         qrCodeData = await qrcode.toDataURL(qr);
         clientStatus = "qr_ready";
@@ -30,38 +62,52 @@ export function createWhatsAppExtensionRouter() {
       }
     });
 
-    client.on("ready", () => {
+    c.on("ready", () => {
       clientStatus = "connected";
       qrCodeData = "";
+      starting = false;
       console.log("WhatsApp Web Client is ready!");
     });
 
-    client.on("message", async (msg: any) => {
+    c.on("authenticated", () => {
+      console.log("WhatsApp Client authenticated!");
+    });
+
+    c.on("auth_failure", (msg: string) => {
+      console.error("WhatsApp Auth failure", msg);
+      if (client === c) resetClient();
+      clientStatus = "disconnected";
+    });
+
+    c.on("disconnected", (reason: string) => {
+      console.log("WhatsApp disconnected:", reason);
+      if (client === c) resetClient();
+      clientStatus = "disconnected";
+    });
+
+    // A stray 'error' event on an EventEmitter would otherwise throw and kill Node.
+    c.on("error", (err: unknown) => {
+      console.error("WhatsApp client error:", err);
+    });
+
+    c.on("message", async (msg: any) => {
       try {
-        // When an incoming message arrives via whatsapp-web.js
-        // We can optionally ingest it into the office cases system if db/config is accessible, or log it
         console.log("WhatsApp message received from:", msg.from, msg.body);
       } catch (e) {
         console.error("Failed to handle incoming WhatsApp message", e);
       }
     });
 
-    client.on("auth_failure", (msg: string) => {
-      clientStatus = "disconnected";
-      console.error("WhatsApp Auth failure", msg);
-    });
-
-    client.on("disconnected", (reason: string) => {
-      clientStatus = "disconnected";
-      console.log("WhatsApp disconnected:", reason);
-      client = null;
-    });
-
-    client.initialize().catch((err: any) => {
-      console.error("Failed to initialize WhatsApp client:", err);
-      clientStatus = "disconnected";
-      client = null;
-    });
+    // whatsapp-web.js has internal async event handlers that can reject with
+    // "auth timeout" when the QR expires. Catch it here so it can never crash
+    // the web server.
+    Promise.resolve()
+      .then(() => c.initialize())
+      .catch((err: any) => {
+        console.error("WhatsApp initialization failed:", err);
+        if (client === c) resetClient();
+        clientStatus = "disconnected";
+      });
   }
 
   router.get("/status", (_req, res) => {
@@ -69,19 +115,46 @@ export function createWhatsAppExtensionRouter() {
   });
 
   router.post("/connect", (_req, res) => {
-    if (!client) {
+    if (clientStatus === "connected") {
+      return void res.json({ ok: true, status: clientStatus });
+    }
+    if (clientStatus === "disconnected") {
+      resetClient();
       initClient();
     }
     res.json({ ok: true, status: clientStatus });
   });
 
-  router.post("/send", async (req, res) => {
-    const { phone, message } = req.body;
-    if (!phone || !message) {
-      return res.status(400).json({ error: "phone and message required" });
+  // Force a brand-new QR (e.g. the previous code expired).
+  router.post("/restart", (_req, res) => {
+    resetClient();
+    initClient();
+    res.json({ ok: true, status: clientStatus });
+  });
+
+  // Unlink the WhatsApp Web session and close the background browser.
+  // Does NOT touch the AI Office sign-in session.
+  router.post("/disconnect", (_req, res) => {
+    const old = client;
+    resetClient();
+    clientStatus = "disconnected";
+    if (old) {
+      try {
+        Promise.resolve(old.logout()).catch(() => {});
+      } catch {
+        // ignore
+      }
     }
-    if (clientStatus !== "connected") {
-      return res.status(400).json({ error: "WhatsApp is not connected yet. Scan QR first." });
+    res.json({ ok: true, status: clientStatus });
+  });
+
+  router.post("/send", async (req, res) => {
+    const { phone, message } = req.body ?? {};
+    if (!phone || !message) {
+      return void res.status(400).json({ error: "phone and message required" });
+    }
+    if (clientStatus !== "connected" || !client) {
+      return void res.status(400).json({ error: "WhatsApp is not connected yet. Scan QR first." });
     }
 
     try {

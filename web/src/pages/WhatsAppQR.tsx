@@ -46,6 +46,31 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
     }
   }
 
+  async function restart() {
+    setBusy(true);
+    setQrUrl("");
+    try {
+      await api("/whatsapp-ext/restart", {});
+      await checkStatus();
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await api("/whatsapp-ext/disconnect", {});
+      await checkStatus();
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -82,10 +107,15 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
             <Pill tone={status === "connected" ? "ok" : "idle"}>Session: {status === "connected" ? "linked" : "not linked"}</Pill>
           </div>
           {status !== "connected" && (
-            <div style={{ marginTop: 12 }}>
-              <button type="button" className="primary" onClick={() => void connect()} disabled={busy}>
-                {busy ? "Starting WhatsApp…" : status === "disconnected" ? "Generate QR code" : "Restart QR code"}
+            <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="primary" onClick={() => void connect()} disabled={busy || status === "initializing" || status === "qr_ready"}>
+                {busy ? "Starting WhatsApp…" : "Generate QR code"}
               </button>
+              {(status === "qr_ready" || status === "initializing") && (
+                <button type="button" onClick={() => void restart()} disabled={busy}>
+                  {busy ? "Restarting…" : "New QR code"}
+                </button>
+              )}
             </div>
           )}
           {qrUrl && status === "qr_ready" && (
@@ -97,7 +127,14 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
             </div>
           )}
           {status === "connected" && (
-            <p className="hint">Your WhatsApp session is linked. WhatsApp stays connected in the background and reconnects automatically.</p>
+            <>
+              <p className="hint">Your WhatsApp session is linked. WhatsApp stays connected in the background and reconnects automatically.</p>
+              <div style={{ marginTop: 10 }}>
+                <button type="button" onClick={() => void disconnect()} disabled={busy}>
+                  {busy ? "Unlinking…" : "Unlink WhatsApp"}
+                </button>
+              </div>
+            </>
           )}
         </div>
 
