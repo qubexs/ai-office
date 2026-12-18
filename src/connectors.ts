@@ -52,6 +52,9 @@ async function outlookDraft(c: Config, p: Payload) {
  * for the server process (which owns the linked browser) to send.
  */
 async function whatsappSend(c: Config, p: Payload, db: Conn | undefined, actionId: number) {
+  if ((p.to ?? "").includes("@lid")) {
+    throw new Error("WhatsApp recipient is a privacy ID; resolve the real phone number before replying");
+  }
   if (c.WHATSAPP_TOKEN && c.WHATSAPP_PHONE_NUMBER_ID) {
     const to = (p.to ?? "").replace(/[^\d]/g, "");
     const res = await call(`https://graph.facebook.com/v20.0/${c.WHATSAPP_PHONE_NUMBER_ID}/messages`, {

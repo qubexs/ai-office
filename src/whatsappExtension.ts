@@ -2,7 +2,7 @@ import { Router } from "express";
 import pkg from "whatsapp-web.js";
 const { Client, LocalAuth } = pkg;
 import qrcode from "qrcode";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.js";
 import { exec, rows, type Db } from "./db.js";
@@ -25,6 +25,12 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   function setLinked(value: boolean) {
     if (!db) return;
     void exec(db, "INSERT INTO settings(name,value) VALUES('whatsapp_linked',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+      [value ? "1" : "0"]).catch(() => {});
+  }
+
+  function setUnlinked(value: boolean) {
+    if (!db) return;
+    void exec(db, "INSERT INTO settings(name,value) VALUES('whatsapp_unlinked',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
       [value ? "1" : "0"]).catch(() => {});
   }
 
@@ -109,6 +115,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
       qrCodeData = "";
       starting = false;
       setLinked(true);
+      setUnlinked(false);
       console.log("WhatsApp Web Client is ready!");
       void flushOutbox();
     });
@@ -138,6 +145,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
 
     c.on("message", async (msg: any) => {
       try {
+        console.log(`WhatsApp event: from=${msg.from ?? ""} fromMe=${Boolean(msg.fromMe)} type=${msg.type ?? "text"} media=${Boolean(msg.hasMedia)}`);
         if (!db || !config) {
           console.log("WhatsApp message received (no database connected):", msg.from);
           return;
@@ -187,11 +195,16 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   }
 
   // Reconnect an already-linked phone automatically after a server restart.
-  if (db && config && config.NODE_ENV !== "test" && existsSync(sessionDir)) {
-    void rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_linked'")
+  // The browser profile is the source of truth: a saved profile can exist even
+  // when the settings flag was never written by an older build. Only an
+  // explicit unlink (which removes the profile and sets the flag to "0") skips it.
+  const hasSavedSession = () => existsSync(join(sessionDir, "Default"));
+  if (db && config && config.NODE_ENV !== "test" && hasSavedSession()) {
+    void rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_unlinked'")
       .then((found) => {
-        if (found[0]?.value === "1") {
-          console.log("WhatsApp Web linked session found; reconnecting…");
+        if (found[0]?.value !== "1") {
+          console.log("WhatsApp Web saved session found; reconnecting…");
+          setLinked(true);
           initClient();
         }
       })
@@ -209,6 +222,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   });
 
   router.post("/connect", (_req, res) => {
+    setUnlinked(false);
     if (clientStatus === "connected") {
       return void res.json({ ok: true, status: clientStatus });
     }
@@ -221,6 +235,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
 
   // Force a brand-new QR (e.g. the previous code expired).
   router.post("/restart", (_req, res) => {
+    setUnlinked(false);
     resetClient();
     initClient();
     res.json({ ok: true, status: clientStatus });
@@ -230,16 +245,23 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   // Does NOT touch the AI Office sign-in session.
   router.post("/disconnect", (_req, res) => {
     const old = client;
-    resetClient();
+    client = null;
+    qrCodeData = "";
+    starting = false;
     clientStatus = "disconnected";
     setLinked(false);
-    if (old) {
-      try {
-        Promise.resolve(old.logout()).catch(() => {});
-      } catch {
-        // ignore
-      }
-    }
+    setUnlinked(true);
+    void Promise.resolve()
+      .then(() => old?.logout?.())
+      .catch(() => {})
+      .finally(() => {
+        try { old?.destroy?.(); } catch { /* already closed */ }
+        const remove = (left = 1) => {
+          try { rmSync(sessionDir, { recursive: true, force: true }); }
+          catch { if (left > 0) setTimeout(() => remove(left - 1), 1500).unref(); }
+        };
+        remove();
+      });
     res.json({ ok: true, status: clientStatus });
   });
 
