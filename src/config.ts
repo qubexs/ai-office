@@ -7,7 +7,7 @@ const schema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   APP_ORIGIN: z.url().default("http://localhost:3000"),
   DATABASE_URL: z.string().startsWith("sqlite://", "must start with sqlite://"),
-  MODEL_MODE: z.enum(["fake", "live"]).default("fake"),
+  MODEL_MODE: z.enum(["fake", "live"]).default("live"),
   ALLOW_FAKE_IN_PRODUCTION: z.string().optional(),
   LOCAL_URL: z.string().optional(),
   LOCAL_MODEL: z.string().optional(),

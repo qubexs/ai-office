@@ -318,7 +318,7 @@ export function Settings({ report }: { report: Report }) {
                 <p className="hint">Sensitive and finance work never leaves this address.</p>
               </div>
             </div>
-            <p className="hint" style={{ marginTop: 12 }}>Change environment variables with <code>MODEL_MODE</code> (currently <strong>{ai.mode}</strong>), <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code> and <code>LOCAL_API_KEY</code> in <code>.env</code>, then restart the app and workers. Set <code>MODEL_MODE=live</code> to stop using the built-in fake model.</p>
+            <p className="hint" style={{ marginTop: 12 }}>Change environment variables with <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code> and <code>LOCAL_API_KEY</code> in <code>.env</code>, then restart the app and workers.</p>
             <p className="hint">Usage since {ai.usage.firstAt ? when(ai.usage.firstAt) : "the first model call"}: <strong>{ai.usage.calls}</strong> calls. Open <a href="#usage">AI usage &amp; cost</a> for tokens and spend.</p>
           </section>
 
