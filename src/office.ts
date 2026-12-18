@@ -1,4 +1,4 @@
-/** Built-in agents and workflows. Code, not the model, picks every action and recipient. */
+/** Built-in agents and workflows. Structured workflows fix every action and recipient; planBy workflows let the department manager plan steps from its team's skills, then code validates and runs them. */
 /** A department key, such as "admin" or "marketing". Add departments and agents in the app. */
 export type Department = string;
 export type Kind =
@@ -33,6 +33,9 @@ export const AGENTS: Record<string, Agent> = {
   invoices: agent("finance", "Invoice agent", "Extract invoice fields exactly as written.", ["post_entry"], true, "Read supplier invoices without changing any figure."),
   billing: agent("finance", "Billing agent", "Draft invoices.", ["draft_document"], true, "Draft client invoices for human review."),
   sales: agent("sales", "Sales agent", "Update the CRM and draft cover notes.", ["update_crm", "draft_email"], false, "Keep the CRM current and draft sales follow-ups."),
+  it_manager: { ...agent("it", "IT Support Manager", "Plan and oversee IT repair tickets.", ["create_task", "draft_document", "file_document"], false, "Manage IT technician dispatch and repair workflow."), manager: true },
+  it_triage: agent("it", "IT Support Technician", "Diagnose hardware/network issues and log repairs.", ["create_task", "file_document"], false, "Diagnose and log equipment repairs."),
+  it_reply: agent("it", "IT Helpdesk Responder", "Send IT ticket resolution notices via WhatsApp.", ["draft_document", "send_whatsapp"], false, "Send resolution updates to users on WhatsApp."),
 };
 
 export const KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm",
@@ -78,6 +81,14 @@ export const HIRE_TEMPLATES: HireTemplate[] = [
     purpose: "Read supplier invoices and post them only after a second person approves.",
     job: "Extract the vendor, invoice number, purchase order and total exactly as written. Never guess a missing field.",
     department: "finance", level: "*", may: ["post_entry"], sensitive: true },
+  { key: "it_support_manager", label: "IT Support Manager", title: "IT Support Manager",
+    purpose: "Plan every IT problem report into technician steps and keep the repair record until it is closed.",
+    job: "Read incoming IT reports, break the work into concrete diagnostic, repair, recording and reply steps, and assign each step to the IT agent whose skills fit best. Never invent facts.",
+    department: "it", level: "*", may: ["create_task", "draft_document", "file_document"], manager: true },
+  { key: "it_support_agent", label: "IT Helpdesk Specialist", title: "IT Support Technician",
+    purpose: "Diagnose hardware/network issues, log repairs, and dispatch technician tasks.",
+    job: "Analyze incoming IT WhatsApp templates, extract Name, Department, Location, Ext/HP, and Issue description, and execute diagnostic and repair tasks.",
+    department: "it", level: "*", may: ["create_task", "file_document", "draft_document", "send_whatsapp"] },
 ];
 
 /** Built-in skill collections offered when hiring or updating an agent. Custom ones are saved in SQLite. */
@@ -107,7 +118,7 @@ export interface Step {
   agent: string; kind: Kind; task: string; reads: string[];
   to?: string; subject?: string; template?: string; output?: "invoice";
 }
-export interface Workflow { title: string; department: Department; fields: string[]; steps: Step[]; then?: string[] }
+export interface Workflow { title: string; department: Department; fields: string[]; steps: Step[]; then?: string[]; planBy?: string }
 
 const s = (name: string, kind: Kind, task: string, reads: string[] = [], extra: Partial<Step> = {}): Step =>
   ({ agent: name, kind, task, reads, ...extra });
@@ -136,8 +147,6 @@ export const WORKFLOWS: Record<string, Workflow> = {
     s("sales", "draft_email", "Draft a proposal cover note with no prices", ["client", "scope"], { to: "email", subject: "Proposal for {client}" }),
   ] },
   deal_closed: { title: "Deal closed", department: "sales", fields: ["client", "email", "scope", "due"], steps: [], then: ["onboarding", "billing"] },
-  whatsapp_report: { title: "Handle a WhatsApp report", department: "communications", fields: ["from", "name", "message"], steps: [
-    s("whatsapp_intake", "draft_document", "Summarise the WhatsApp report and classify what it is about", ["from", "name", "message"]),
-    s("social_reply", "send_whatsapp", "Draft a short acknowledgment with the next step for the sender", ["name", "message"], { to: "from", subject: "WhatsApp reply" }),
-  ] },
+  whatsapp_report: { title: "Handle an IT WhatsApp report", department: "it", fields: ["from", "name", "message"], steps: [], planBy: "it_manager" },
+  it_support_ticket: { title: "Handle IT Support Ticket", department: "it", fields: ["from", "name", "message"], steps: [], planBy: "it_manager" },
 };

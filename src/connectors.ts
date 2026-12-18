@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { Config } from "./config.js";
-import { rows, type Conn } from "./db.js";
+import { exec, rows, type Conn } from "./db.js";
 import type { Kind } from "./office.js";
 import type { Payload } from "./rules.js";
 
@@ -46,14 +46,41 @@ async function outlookDraft(c: Config, p: Payload) {
  * Email drafts go to Gmail or Outlook. Everything else is POSTed to WEBHOOK_URL (your ERP, CRM, n8n),
  * signed with HMAC and carrying an idempotency key. With no webhook it is only recorded.
  */
-async function whatsappSend(c: Config, p: Payload) {
-  if (!c.WHATSAPP_TOKEN || !c.WHATSAPP_PHONE_NUMBER_ID) return "recorded only (WhatsApp not configured)";
-  const to = (p.to ?? "").replace(/[^\d]/g, "");
-  const res = await call(`https://graph.facebook.com/v20.0/${c.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-    method: "POST", headers: { authorization: `Bearer ${c.WHATSAPP_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: p.body ?? "" } }),
-  });
-  return `whatsapp message ${res.messages?.[0]?.id ?? "sent"}`;
+/**
+ * WhatsApp replies use the Meta Cloud API when configured. Otherwise, if the
+ * built-in WhatsApp Web QR session is linked, the message is queued in SQLite
+ * for the server process (which owns the linked browser) to send.
+ */
+async function whatsappSend(c: Config, p: Payload, db: Conn | undefined, actionId: number) {
+  if (c.WHATSAPP_TOKEN && c.WHATSAPP_PHONE_NUMBER_ID) {
+    const to = (p.to ?? "").replace(/[^\d]/g, "");
+    const res = await call(`https://graph.facebook.com/v20.0/${c.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+      method: "POST", headers: { authorization: `Bearer ${c.WHATSAPP_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: p.body ?? "" } }),
+    });
+    return `whatsapp message ${res.messages?.[0]?.id ?? "sent"}`;
+  }
+  if (db) {
+    const [linked] = await rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_linked'");
+    if (linked?.value === "1") {
+      const to = (p.to ?? "").replace(/[^\d]/g, "");
+      await exec(db, `INSERT INTO whatsapp_outbox(action_id,to_phone,body,status,note,updated_at)
+        VALUES(?,?,?,'pending',NULL,datetime('now'))
+        ON CONFLICT(action_id) DO UPDATE SET to_phone=excluded.to_phone, body=excluded.body,
+          status='pending', note=NULL, updated_at=datetime('now')`, [actionId, to, p.body ?? ""]);
+      const [queued] = await rows<{ id: number }>(db, "SELECT id FROM whatsapp_outbox WHERE action_id=?", [actionId]);
+      const deadline = Date.now() + 8000;
+      while (queued && Date.now() < deadline) {
+        const [state] = await rows<{ status: string; note: string | null }>(db,
+          "SELECT status,note FROM whatsapp_outbox WHERE id=?", [queued.id]);
+        if (state?.status === "sent") return state.note || "whatsapp message sent";
+        if (state?.status === "failed") throw new Error(state.note || "WhatsApp send failed");
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      return "queued for WhatsApp Web delivery";
+    }
+  }
+  return "recorded only (WhatsApp not configured)";
 }
 
 async function telegramSend(c: Config, p: Payload) {
@@ -109,7 +136,7 @@ export function connector(config: Config, db?: Conn): Connector {
     async execute(actionId, kind, payload) {
       if (kind === "draft_email" && config.MAIL_PROVIDER === "gmail") return gmailDraft(config, payload);
       if (kind === "draft_email" && config.MAIL_PROVIDER === "outlook") return outlookDraft(config, payload);
-      if (kind === "send_whatsapp") return whatsappSend(config, payload);
+      if (kind === "send_whatsapp") return whatsappSend(config, payload, db, actionId);
       if (kind === "send_telegram") return telegramSend(config, payload);
       if (kind === "post_threads") return threadsPost(config, payload);
       if (kind === "send_social") return socialPost(db, payload);

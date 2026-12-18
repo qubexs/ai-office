@@ -13,7 +13,7 @@ import { decide, review } from "../src/rules.js";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("set TEST_DATABASE_URL to an EMPTY database: the tests delete its tables");
-const config = loadConfig({ NODE_ENV: "test", DATABASE_URL: url });
+const config = loadConfig({ NODE_ENV: "test", DATABASE_URL: url, MODEL_MODE: "fake" });
 const db = connect(url);
 let base = "", server: ReturnType<ReturnType<typeof createApp>["listen"]>;
 const PASSWORD = "correct-horse-battery";
@@ -36,7 +36,8 @@ const invoice = (no: string, total = "100.00") => ({ workflow: "invoice",
 beforeAll(async () => {
   await db.run("PRAGMA foreign_keys=OFF");
   for (const t of ["users", "sessions", "cases", "actions", "agent_levels", "purchase_orders", "posted_invoices", "audit_log", "settings",
-    "tasks", "projects", "departments", "levels", "agents", "extensions", "social_channels", "ai_providers", "skill_collections"])
+    "tasks", "projects", "departments", "levels", "agents", "extensions", "social_channels", "ai_providers", "skill_collections",
+    "whatsapp_messages", "whatsapp_outbox"])
     await db.run(`DROP TABLE IF EXISTS ${t}`);
   await db.run("PRAGMA foreign_keys=ON");
   await migrate(db);
@@ -158,6 +159,53 @@ describe("office", () => {
     await work();
     const [row] = await rows<{ status: string }>(db, "SELECT status FROM cases WHERE id=?", [body.id]);
     expect(row!.status).toBe("queued");
+  });
+
+  describe("IT WhatsApp report flow", () => {
+    it("seeds the IT team, plans an incoming report and closes it after the reply is approved", async () => {
+      const admin = await client("admin@x.test");
+      const ground = (await admin("/api/org")).body.find((l: any) => l.code === "ground");
+      expect(ground.departments.some((d: any) => d.key === "it")).toBe(true);
+      const agents = (await admin("/api/agents")).body.filter((a: any) => a.department === "it");
+      expect(agents.map((a: any) => a.id).sort()).toEqual(["it_manager", "it_reply", "it_triage"]);
+      expect(agents.find((a: any) => a.id === "it_manager").manager).toBe(true);
+
+      const report = [
+        "Nama : KJ Marwani",
+        "Jabatan / Unit : Perubatan",
+        "Lokasi : Wad 2",
+        "No Ext / hp : 1132",
+        "Aduan dan Gambar (jika ada) : Tak boleh ON. Cas X masuk",
+      ].join("\n");
+      const simulated = await admin("/api/whatsapp/simulate", { from: "+60123456789", name: "KJ Marwani", message: report });
+      expect(simulated.status).toBe(201);
+      const caseId = simulated.body.caseId;
+      await work();
+
+      const [row] = await rows<{ status: string; department: string; plan: string }>(db,
+        "SELECT status,department,plan FROM cases WHERE id=?", [caseId]);
+      expect(row!.status).toBe("done");
+      expect(row!.department).toBe("it");
+      expect(JSON.parse(row!.plan!).length).toBeGreaterThan(0);
+
+      const actions = await rows<{ id: number; kind: string; status: string; payload: string }>(db,
+        "SELECT id,kind,status,payload FROM actions WHERE case_id=? ORDER BY step_no", [caseId]);
+      const reply = actions.find((a) => a.kind === "send_whatsapp");
+      expect(reply).toBeTruthy();
+      expect(reply!.status).toBe("pending");
+      expect(JSON.parse(reply!.payload).to).toBe("+60123456789");
+
+      expect((await admin(`/api/actions/${reply!.id}/approve`, {})).status).toBe(200);
+      await work();
+      const [done] = await rows<{ status: string; note: string }>(db,
+        "SELECT status,note FROM actions WHERE id=?", [reply!.id]);
+      expect(done!.status).toBe("done");
+      expect(done!.note).toContain("recorded only");
+
+      const whatsapp = (await admin("/api/whatsapp")).body;
+      expect(whatsapp.messages.some((m: any) => m.caseId === caseId)).toBe(true);
+      expect(whatsapp.actions.some((a: any) => a.id === reply!.id)).toBe(true);
+    });
   });
 
   describe("manager agents", () => {

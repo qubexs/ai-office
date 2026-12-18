@@ -44,7 +44,7 @@ export function Cases({ me, levels, report }: { me: Me; levels?: Level[]; report
           <label key={field}>{sentence(field)}
             {LONG.includes(field)
               ? <textarea name={field} rows={4} required />
-              : <input name={field} type={field === "due" ? "date" : field === "email" || field === "from" ? "email" : "text"} required />}
+              : <input name={field} type={field === "due" ? "date" : field === "email" ? "email" : "text"} required />}
           </label>
         ))}
         <button type="submit" className="primary">Start case</button>

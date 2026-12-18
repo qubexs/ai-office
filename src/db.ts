@@ -68,7 +68,7 @@ const SCHEMA = [
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY AUTOINCREMENT, workflow TEXT NOT NULL,
     department TEXT NOT NULL, floor TEXT NOT NULL DEFAULT '*', input TEXT NOT NULL, created_by INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'queued', error TEXT,
+    status TEXT NOT NULL DEFAULT 'queued', error TEXT, plan TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(created_by) REFERENCES users(id))`,
   `CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, step_no INTEGER NOT NULL,
@@ -107,6 +107,9 @@ const SCHEMA = [
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS whatsapp_messages(message_id TEXT PRIMARY KEY, from_phone TEXT NOT NULL,
     sender_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, case_id INTEGER, received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, action_id INTEGER UNIQUE,
+    to_phone TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS worker_nodes(id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL, pid INTEGER,
     departments TEXT NOT NULL DEFAULT '*', floors TEXT NOT NULL DEFAULT '*', status TEXT NOT NULL DEFAULT 'online',
     current_agent TEXT, current_task TEXT, current_kind TEXT, current_phase TEXT, current_case_id INTEGER,
@@ -152,6 +155,8 @@ export async function migrate(db: Db): Promise<void> {
     const columns = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
     if (!columns.some((c) => c.name === "floor")) await db.run(`ALTER TABLE ${table} ADD COLUMN floor TEXT NOT NULL DEFAULT '*'`);
   }
+  const caseColumns = await db.all<{ name: string }>("PRAGMA table_info(cases)");
+  if (!caseColumns.some((c) => c.name === "plan")) await db.run("ALTER TABLE cases ADD COLUMN plan TEXT");
   const workerColumns = await db.all<{ name: string }>("PRAGMA table_info(worker_nodes)");
   if (!workerColumns.some((c) => c.name === "current_phase")) await db.run("ALTER TABLE worker_nodes ADD COLUMN current_phase TEXT");
   const agentColumns = await db.all<{ name: string }>("PRAGMA table_info(agents)");
@@ -174,9 +179,12 @@ export async function migrate(db: Db): Promise<void> {
     await db.run("INSERT OR IGNORE INTO skill_collections(key,label,description,skills,builtin) VALUES(?,?,?,?,1)",
       [collection.key, collection.label, collection.description, JSON.stringify(collection.skills)]);
 
+  const [providerTemplate] = await db.all<{ ai_provider: string; ai_model: string }>(
+    "SELECT ai_provider,ai_model FROM agents WHERE builtin=1 AND ai_provider<>'' ORDER BY id LIMIT 1");
   for (const [name, a] of Object.entries(AGENTS)) {
-    await db.run("INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin,is_manager) VALUES(?,?,?,?,?,?,?,1,?)",
-      [name, a.title, a.job, a.purpose, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0, a.manager ? 1 : 0]);
+    await db.run(`INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin,is_manager,ai_provider,ai_model) VALUES(?,?,?,?,?,?,?,1,?,?,?)`,
+      [name, a.title, a.job, a.purpose, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0, a.manager ? 1 : 0,
+        providerTemplate?.ai_provider ?? "", providerTemplate?.ai_model ?? ""]);
     // Built-in agents that existed before purpose was stored get their description filled in.
     await db.run("UPDATE agents SET purpose=? WHERE id=? AND purpose=''", [a.purpose, name]);
   }
@@ -191,13 +199,22 @@ export async function migrate(db: Db): Promise<void> {
     }
   }
 
-  // First start: keep floors already used by users or cases, else make Ground with three departments.
+  // First start: keep floors already used by users or cases, else make Ground with the built-in departments.
   if (!(await db.all("SELECT 1 FROM levels")).length) {
     const used = await db.all<{ floor: string }>("SELECT floor FROM users WHERE floor<>'*' UNION SELECT floor FROM cases WHERE floor<>'*'");
     for (const code of used.length ? used.map((u) => u.floor) : ["ground"]) {
       const name = code.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
       await db.run("INSERT INTO levels VALUES(?,?)", [code, name]);
-      for (const [key, name] of [["admin", "Admin"], ["finance", "Finance"], ["sales", "Sales"], ["communications", "Communications"]])
+      for (const [key, name] of [["admin", "Admin"], ["finance", "Finance"], ["sales", "Sales"], ["communications", "Communications"], ["it", "IT"]])
+        await db.run("INSERT INTO departments(level,key,name) VALUES(?,?,?)", [code, key, name]);
+    }
+  }
+  // Older databases were seeded before Communications / IT existed. Built-in WhatsApp/IT agents need
+  // their department rows so the department and its agents appear in Building, Agents and Reports.
+  const allLevels = await db.all<{ code: string }>("SELECT code FROM levels");
+  for (const { code } of allLevels) {
+    for (const [key, name] of [["communications", "Communications"], ["it", "IT"]]) {
+      if (!(await db.all("SELECT 1 FROM departments WHERE level=? AND key=?", [code, key])).length)
         await db.run("INSERT INTO departments(level,key,name) VALUES(?,?,?)", [code, key, name]);
     }
   }

@@ -182,6 +182,16 @@ function fake(system: string, data: Record<string, string>): string {
     return JSON.stringify({ vendor: find(/vendor:\s*([^\n]+)/i), invoice_no: find(/invoice no:\s*([\w-]+)/i),
       po: find(/\bPO:\s*([\w-]+)/i), amount: amount ? Number(amount.replaceAll(",", "")) : null });
   }
+  if (system.includes("OUTPUT=case_plan")) {
+    // One task per team member. Reply agents handle the outbound WhatsApp step.
+    const steps = (data.team ?? "").split("\n").flatMap((line) => {
+      const [agent, title, , kinds] = line.split(" | ");
+      const allowed = kinds?.split(",") ?? [];
+      const kind = allowed.includes("send_whatsapp") ? "send_whatsapp" : allowed[0];
+      return agent && kind ? [{ agent, kind, title: `${title}: handle report`, details: `Review the incoming report and complete the task for ${data.sender || data.from || "the sender"}.` }] : [];
+    });
+    return JSON.stringify({ steps });
+  }
   if (system.includes("OUTPUT=plan")) {
     // One task per team member, using the first work type they may do.
     const tasks = (data.team ?? "").split("\n").flatMap((line) => {

@@ -3,6 +3,7 @@ import type { Connector } from "./connectors.js";
 import { audit, exec, isStopped, json, rows, tx, type Conn, type Db } from "./db.js";
 import { complete } from "./gateway.js";
 import { MONEY_KINDS, WORKFLOWS, type Agent, type Kind, type Level, type Step, type Workflow } from "./office.js";
+import { planCase } from "./casePlanner.js";
 import { decide, review, type Payload, type PurchaseOrder } from "./rules.js";
 import { claimFilter, clearWorkerJob, setWorkerJob, type WorkerScope } from "./runtime.js";
 export class Problem extends Error {
@@ -93,11 +94,26 @@ async function produce(db: Conn, config: Config, agent: Agent, step: Step, data:
 }
 
 export async function runCase(db: Db, config: Config, caseId: number, workerId?: string) {
-  const [row] = await rows<{ workflow: string; department: string; floor: string; input: unknown; created_by: number }>(db, "SELECT * FROM cases WHERE id=?", [caseId]);
+  const [row] = await rows<{ workflow: string; department: string; floor: string; input: unknown; created_by: number; plan: string | null }>(
+    db, "SELECT * FROM cases WHERE id=?", [caseId]);
   if (!row) return;
   const data = json<Record<string, string>>(row.input);
-  const flow = row.workflow === "task" ? taskFlow(row.department, data) : WORKFLOWS[row.workflow]!;
+  const baseFlow = row.workflow === "task" ? taskFlow(row.department, data) : WORKFLOWS[row.workflow]!;
   try {
+    let flow = baseFlow;
+    if (baseFlow.planBy) {
+      const saved = row.plan ? json<Step[]>(row.plan) : null;
+      if (saved?.length) {
+        flow = { ...baseFlow, steps: saved };
+      } else {
+        const planned = await planCase(db, config, row.department, row.floor, baseFlow.planBy, data, caseId);
+        await exec(db, "UPDATE cases SET plan=?, updated_at=datetime('now') WHERE id=?", [JSON.stringify(planned), caseId]);
+        await audit(db, caseId, baseFlow.planBy, "case_planned", {
+          steps: planned.map((p) => ({ agent: p.agent, kind: p.kind, title: p.subject ?? p.task })),
+        });
+        flow = { ...baseFlow, steps: planned };
+      }
+    }
     for (const [stepNo, step] of flow.steps.entries()) {
       if (await isStopped(db)) {
         await exec(db, "UPDATE cases SET status='queued', updated_at=datetime('now') WHERE id=?", [caseId]); // resumes later, done steps are skipped

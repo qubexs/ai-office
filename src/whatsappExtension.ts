@@ -2,18 +2,31 @@ import { Router } from "express";
 import pkg from "whatsapp-web.js";
 const { Client, LocalAuth } = pkg;
 import qrcode from "qrcode";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { Config } from "./config.js";
+import { exec, rows, type Db } from "./db.js";
+import { ingestWhatsAppMessage } from "./whatsapp.js";
 
 /**
  * WhatsApp Web (linked-device) QR session.
  * This only manages WhatsApp chats inside the Node process - it is completely
  * separate from the AI Office sign-in / session cookie.
  */
-export function createWhatsAppExtensionRouter() {
+export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   const router = Router();
   let client: any = null;
   let qrCodeData = "";
   let clientStatus = "disconnected"; // disconnected | initializing | qr_ready | connected
   let starting = false;
+  let flushing = false;
+  const sessionDir = join(process.cwd(), ".wwebjs_auth", "session-ai-office-whatsapp");
+
+  function setLinked(value: boolean) {
+    if (!db) return;
+    void exec(db, "INSERT INTO settings(name,value) VALUES('whatsapp_linked',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+      [value ? "1" : "0"]).catch(() => {});
+  }
 
   function resetClient() {
     const old = client;
@@ -26,6 +39,34 @@ export function createWhatsAppExtensionRouter() {
       } catch {
         // ignore destroy errors on an already dead browser
       }
+    }
+  }
+
+  /** Send any messages queued by the worker's send_whatsapp action through the linked phone. */
+  async function flushOutbox() {
+    if (!db || flushing || clientStatus !== "connected" || !client) return;
+    flushing = true;
+    try {
+      const pending = await rows<{ id: number; to_phone: string; body: string }>(db,
+        "SELECT id,to_phone,body FROM whatsapp_outbox WHERE status='pending' ORDER BY id LIMIT 10");
+      for (const item of pending) {
+        try {
+          const digits = item.to_phone.replace(/[^0-9]/g, "");
+          if (!digits) throw new Error("recipient phone number is missing digits");
+          const result = await client.sendMessage(`${digits}@c.us`, item.body);
+          const id = result?.id?._serialized ?? result?.id?.id ?? "sent";
+          await exec(db, "UPDATE whatsapp_outbox SET status='sent', note=?, updated_at=datetime('now') WHERE id=?",
+            [`whatsapp message ${id}`, item.id]);
+        } catch (error) {
+          const note = error instanceof Error ? error.message : String(error);
+          await exec(db, "UPDATE whatsapp_outbox SET status='failed', note=?, updated_at=datetime('now') WHERE id=?",
+            [note.slice(0, 500), item.id]);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to flush WhatsApp outbox:", error);
+    } finally {
+      flushing = false;
     }
   }
 
@@ -57,6 +98,7 @@ export function createWhatsAppExtensionRouter() {
       try {
         qrCodeData = await qrcode.toDataURL(qr);
         clientStatus = "qr_ready";
+        setLinked(false);
       } catch (e) {
         console.error("Failed to generate QR code", e);
       }
@@ -66,7 +108,9 @@ export function createWhatsAppExtensionRouter() {
       clientStatus = "connected";
       qrCodeData = "";
       starting = false;
+      setLinked(true);
       console.log("WhatsApp Web Client is ready!");
+      void flushOutbox();
     });
 
     c.on("authenticated", () => {
@@ -75,12 +119,14 @@ export function createWhatsAppExtensionRouter() {
 
     c.on("auth_failure", (msg: string) => {
       console.error("WhatsApp Auth failure", msg);
+      setLinked(false);
       if (client === c) resetClient();
       clientStatus = "disconnected";
     });
 
     c.on("disconnected", (reason: string) => {
       console.log("WhatsApp disconnected:", reason);
+      setLinked(false);
       if (client === c) resetClient();
       clientStatus = "disconnected";
     });
@@ -92,9 +138,37 @@ export function createWhatsAppExtensionRouter() {
 
     c.on("message", async (msg: any) => {
       try {
-        console.log("WhatsApp message received from:", msg.from, msg.body);
+        if (!db || !config) {
+          console.log("WhatsApp message received (no database connected):", msg.from);
+          return;
+        }
+        if (msg.fromMe || msg.isStatus) return;
+        const fromRaw = String(msg.from ?? "");
+        if (!fromRaw || fromRaw.endsWith("@g.us") || fromRaw.endsWith("@broadcast")) return;
+        const text = typeof msg.body === "string" ? msg.body.trim() : "";
+        const body = text || (msg.hasMedia ? `[${msg.type || "media"} received]` : "");
+        if (!body) return;
+        // Direct chats normally arrive as <phone>@c.us. Newer WhatsApp builds can
+        // use privacy LIDs, so resolve the real phone number when possible. If a
+        // LID cannot be resolved, keep it unresolved so the reply stays blocked
+        // instead of risking sending to the wrong person.
+        let phone = fromRaw.endsWith("@lid") ? fromRaw : fromRaw.replace(/@.*$/, "");
+        if (fromRaw.endsWith("@lid")) {
+          try {
+            const contact = await msg.getContact?.();
+            const number = String(contact?.number ?? "").replace(/[^0-9]/g, "");
+            if (number) phone = number;
+          } catch {
+            // Keep the unresolved LID; the report is still recorded.
+          }
+        }
+        const messageId = String(msg.id?._serialized ?? msg.id?.id ?? `wweb-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+        const name = String(msg._data?.notifyName ?? msg.notifyName ?? msg._data?.pushName ?? "").trim().slice(0, 120);
+        const caseId = await ingestWhatsAppMessage(db, { messageId, from: phone, name, body: body.slice(0, 4000) },
+          { floor: config.WHATSAPP_FLOOR, actor: "whatsapp-web" });
+        console.log(caseId ? `WhatsApp report stored as case #${caseId}` : `WhatsApp duplicate message ignored: ${messageId}`);
       } catch (e) {
-        console.error("Failed to handle incoming WhatsApp message", e);
+        console.error("Failed to ingest incoming WhatsApp message", e);
       }
     });
 
@@ -107,7 +181,27 @@ export function createWhatsAppExtensionRouter() {
         console.error("WhatsApp initialization failed:", err);
         if (client === c) resetClient();
         clientStatus = "disconnected";
+        starting = false;
+        setLinked(false);
       });
+  }
+
+  // Reconnect an already-linked phone automatically after a server restart.
+  if (db && config && config.NODE_ENV !== "test" && existsSync(sessionDir)) {
+    void rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_linked'")
+      .then((found) => {
+        if (found[0]?.value === "1") {
+          console.log("WhatsApp Web linked session found; reconnecting…");
+          initClient();
+        }
+      })
+      .catch(() => {});
+  }
+
+  // Outbox drain for replies produced by background workers in another process.
+  if (db) {
+    const timer = setInterval(() => void flushOutbox(), 2000);
+    timer.unref();
   }
 
   router.get("/status", (_req, res) => {
@@ -138,6 +232,7 @@ export function createWhatsAppExtensionRouter() {
     const old = client;
     resetClient();
     clientStatus = "disconnected";
+    setLinked(false);
     if (old) {
       try {
         Promise.resolve(old.logout()).catch(() => {});
@@ -150,7 +245,7 @@ export function createWhatsAppExtensionRouter() {
 
   router.post("/send", async (req, res) => {
     const { phone, message } = req.body ?? {};
-    if (!phone || !message) {
+    if (typeof phone !== "string" || typeof message !== "string" || !phone.trim() || !message.trim()) {
       return void res.status(400).json({ error: "phone and message required" });
     }
     if (clientStatus !== "connected" || !client) {
