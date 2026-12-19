@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Telegram Extension</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f9fd;
+    --card: #ffffff;
+    --ink: #132140;
+    --muted: #64748b;
+    --line: #dbe3f0;
+    --accent: #229ed9;
+    --accent-soft: #e8f6fd;
+    --ok: #166534;
+    --ok-bg: #eefaf3;
+    --ok-line: #b7e4c7;
+    --code-bg: #0f172a;
+    --code-ink: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1b35;
+      --card: #14213d;
+      --ink: #f1f5f9;
+      --muted: #94a3b8;
+      --line: #233254;
+      --accent: #38bdf8;
+      --accent-soft: #0b2b40;
+      --ok: #86efac;
+      --ok-bg: #0f2a20;
+      --ok-line: #1f6f4a;
+      --code-bg: #070d1d;
+      --code-ink: #e2e8f0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: "IBM Plex Sans", system-ui, -apple-system, Segoe UI, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #229ed9, #1c7ed6);
+    color: #fff;
+    margin-bottom: 14px;
+  }
+  .hero h1 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .72rem;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.2);
+    color: #fff;
+    font-weight: 600;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card h2 { margin: 0 0 8px; font-size: .82rem; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+  .step { display: flex; gap: 8px; margin: 6px 0; font-size: .84rem; }
+  .step b { color: var(--accent); flex: 0 0 auto; }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  code {
+    background: var(--accent-soft);
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: .8rem;
+  }
+  .endpoint-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: .8rem; }
+  .endpoint-row:last-child { border-bottom: 0; }
+  .endpoint-row span { color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-size: .74rem;
+  }
+  .composer { display: grid; gap: 8px; }
+  .composer label { font-size: .78rem; color: var(--muted); display: grid; gap: 3px; }
+  .composer input, .composer textarea {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 9px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+  }
+  .composer textarea { min-height: 60px; resize: vertical; }
+  .payload {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    font-size: .76rem;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .status-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ok-line);
+    background: var(--ok-bg);
+    color: var(--ok);
+    font-size: .8rem;
+    margin-bottom: 12px;
+  }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <h1>Telegram Bot Bridge <span class="badge">AI Office Extension</span></h1>
+    <span class="badge">v1.0.0</span>
+  </div>
+
+  <div class="status-line">
+    <strong>Active module</strong> — configure your Bot Token in the extension's Bearer token field and set a defaultChatId in JSON config.
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Quick Setup</h2>
+      <div class="step"><b>1.</b><span>Create a bot with <code>@BotFather</code> and copy the token.</span></div>
+      <div class="step"><b>2.</b><span>In <strong>Settings → Extensions → Telegram QR login</strong>, paste the token and generate a QR code.</span></div>
+      <div class="step"><b>3.</b><span>Scan the QR with Telegram and press <strong>Start</strong> — your chat ID is linked automatically.</span></div>
+      <div class="step"><b>4.</b><span>Use <strong>Test</strong>, the message box, or a <code>send_telegram</code> task.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Subscribed Events</h2>
+      <div class="chips">
+        <span class="chip">case.done</span>
+        <span class="chip">task.done</span>
+        <span class="chip">problem.raised</span>
+        <span class="chip">approval.needed</span>
+      </div>
+      <h2 style="margin-top:12px">Bot API Endpoints</h2>
+      <div class="endpoint-row"><strong>getMe</strong><span>/bot&lt;token&gt;/getMe</span></div>
+      <div class="endpoint-row"><strong>sendMessage</strong><span>/bot&lt;token&gt;/sendMessage</span></div>
+      <div class="endpoint-row"><strong>setWebhook</strong><span>/bot&lt;token&gt;/setWebhook</span></div>
+      <div class="endpoint-row"><strong>getUpdates</strong><span>/bot&lt;token&gt;/getUpdates</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Message Payload Preview</h2>
+    <div class="composer">
+      <label>Chat ID or @channel
+        <input id="chat" value="-1001234567890" />
+      </label>
+      <label>Message
+        <textarea id="text">Weekly report is ready for review.</textarea>
+      </label>
+    </div>
+    <pre class="payload" id="payload"></pre>
+  </div>
+
+<script>
+  const chat = document.getElementById("chat");
+  const text = document.getElementById("text");
+  const out = document.getElementById("payload");
+  function render() {
+    out.textContent = JSON.stringify({
+      method: "sendMessage",
+      chat_id: chat.value || "@channel",
+      text: text.value || "",
+      disable_web_page_preview: true
+    }, null, 2);
+  }
+  chat.addEventListener("input", render);
+  text.addEventListener("input", render);
+  render();
+</script>
+</body>
+</html>

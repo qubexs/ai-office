@@ -4,12 +4,14 @@ export interface ExtensionPreset {
 }
 
 export const EXTENSION_PRESETS: ExtensionPreset[] = [
+  { key: "telegram", label: "Telegram bot", category: "messaging",
+    description: "Send Telegram messages, alerts and approval requests with a Telegram Bot.", hint: "Create a bot with @BotFather and paste its token into Bearer token, or set TELEGRAM_BOT_TOKEN.", events: "case.done, task.done, problem.raised, approval.needed" },
   { key: "webhook", label: "Webhook bridge", category: "automation",
     description: "Send office events to any HTTP endpoint with optional HMAC secret.", hint: "Any URL that accepts JSON POST requests.", events: "case.done, task.done, problem.raised" },
   { key: "slack", label: "Slack", category: "messaging",
     description: "Post office updates to a Slack channel.", hint: "Create an incoming webhook in Slack and paste its URL.", events: "case.done, problem.raised, approval.needed" },
-  { key: "discord", label: "Discord", category: "messaging",
-    description: "Send alerts to a Discord channel webhook.", hint: "Channel settings → Integrations → Webhooks → Copy URL.", events: "problem.raised, approval.needed" },
+  { key: "discord", label: "Discord bot", category: "messaging",
+    description: "Send Discord messages, alerts and approval requests with a Discord Bot.", hint: "Create a Discord bot, paste its token into QR login or Bearer token, or set DISCORD_BOT_TOKEN.", events: "case.done, task.done, problem.raised, approval.needed" },
   { key: "teams", label: "Microsoft Teams", category: "messaging",
     description: "Notify a Teams channel about office activity.", hint: "Use a Teams incoming webhook or Power Automate URL.", events: "case.done, problem.raised" },
   { key: "zapier", label: "Zapier", category: "automation",

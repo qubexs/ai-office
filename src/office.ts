@@ -3,7 +3,7 @@
 export type Department = string;
 export type Kind =
   | "draft_email" | "draft_document" | "draft_invite" | "file_document" | "create_task" | "update_crm"
-  | "send_email" | "send_whatsapp" | "send_telegram" | "post_threads" | "send_social"
+  | "send_email" | "send_whatsapp" | "send_telegram" | "send_discord" | "post_threads" | "send_social"
   | "post_entry" | "payment" | "bank_change" | "delete";
 export type Level = "trainee" | "junior" | "senior";
 
@@ -22,6 +22,8 @@ export const AGENTS: Record<string, Agent> = {
     "Own WhatsApp and social replies, always waiting for human approval before sending."),
   telegram_media: agent("communications", "Telegram media relationship agent", "Monitor Telegram channels and groups, build media contacts and send approved updates.", ["draft_document", "send_telegram", "create_task"], false,
     "Own Telegram media relationships: watch channels and groups, build media contacts and send approved updates."),
+  discord_media: agent("communications", "Discord media relationship agent", "Monitor Discord channels and send approved updates through a Discord bot.", ["draft_document", "send_discord", "create_task"], false,
+    "Own Discord media relationships: watch channels, build media contacts and send approved updates."),
   threads_media: agent("communications", "Threads media relationship agent", "Monitor Threads conversations, build media contacts and publish approved posts.", ["draft_document", "post_threads", "create_task"], false,
     "Own Threads media relationships: engage media accounts and publish approved posts."),
   social_publisher: agent("communications", "Social channel publisher", "Publish approved posts to any social channel added in Settings.", ["draft_document", "send_social", "create_task"], false,
@@ -39,12 +41,12 @@ export const AGENTS: Record<string, Agent> = {
 };
 
 export const KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm",
-  "send_email", "send_whatsapp", "send_telegram", "post_threads", "send_social", "post_entry", "payment", "bank_change", "delete"];
+  "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "send_social", "post_entry", "payment", "bank_change", "delete"];
 /** Work that can be given to an agent from a project. Money and delete work needs the structured workflows. */
-export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "post_threads", "send_social"];
+export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "send_social"];
 export const EMAIL_KINDS: Kind[] = ["draft_email", "send_email"];
-/** Work that needs a recipient: email address, Telegram chat id or social channel key. */
-export const RECIPIENT_KINDS: Kind[] = [...EMAIL_KINDS, "send_telegram", "send_social"];
+/** Work that needs a recipient: email address, Telegram chat id, Discord channel id or social channel key. */
+export const RECIPIENT_KINDS: Kind[] = [...EMAIL_KINDS, "send_telegram", "send_discord", "send_social"];
 export const MONEY_KINDS: Kind[] = ["post_entry", "payment", "bank_change"];
 
 /** Ready-made roles offered by "Hire agent". Departments can also be added in the Building page. */
@@ -61,6 +63,10 @@ export const HIRE_TEMPLATES: HireTemplate[] = [
     purpose: "Own Telegram media relationships: watch channels and groups, build media contacts and send approved updates.",
     job: "Monitor Telegram media channels and groups. Build and keep relationships with media contacts. Draft updates and replies, and send them only after approval.",
     department: "communications", level: "*", may: ["draft_document", "send_telegram", "create_task"] },
+  { key: "discord_media", label: "Discord media relationship", title: "Discord media relationship agent",
+    purpose: "Own Discord media relationships: watch channels, build media contacts and send approved updates.",
+    job: "Monitor Discord channels. Build and keep relationships with media contacts. Draft updates and replies, and send them only after approval.",
+    department: "communications", level: "*", may: ["draft_document", "send_discord", "create_task"] },
   { key: "threads_media", label: "Threads media relationship", title: "Threads media relationship agent",
     purpose: "Own Threads media relationships: engage media accounts and publish approved posts.",
     job: "Monitor Threads conversations and media accounts. Build relationships, draft posts and replies, and publish them only after approval.",
@@ -98,8 +104,8 @@ export const SKILL_COLLECTIONS: SkillCollectionPreset[] = [
     description: "Draft and send email, and prepare documents for clients.",
     skills: ["draft_email", "send_email", "draft_document"] },
   { key: "social_media", label: "Social media desk",
-    description: "Run Telegram, Threads and any configured social channel with assigned tasks.",
-    skills: ["draft_document", "send_telegram", "post_threads", "send_social", "create_task"] },
+    description: "Run Telegram, Discord, Threads and any configured social channel with assigned tasks.",
+    skills: ["draft_document", "send_telegram", "send_discord", "post_threads", "send_social", "create_task"] },
   { key: "documents", label: "Documents & filing",
     description: "Prepare documents, file paperwork and draft meeting invites.",
     skills: ["draft_document", "file_document", "draft_invite"] },

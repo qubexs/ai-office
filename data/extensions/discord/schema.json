@@ -1,0 +1,47 @@
+{
+  "title": "Discord Extension Config",
+  "type": "object",
+  "properties": {
+    "apiBase": {
+      "type": "string",
+      "default": "https://discord.com/api/v10",
+      "description": "Discord API base URL"
+    },
+    "applicationId": {
+      "type": "string",
+      "default": "",
+      "description": "Discord application / bot ID (filled automatically by QR login)"
+    },
+    "botUsername": {
+      "type": "string",
+      "default": "",
+      "description": "Discord bot username (filled automatically by QR login)"
+    },
+    "guildId": {
+      "type": "string",
+      "default": "",
+      "description": "Linked Discord server ID (filled automatically by QR login)"
+    },
+    "guildName": {
+      "type": "string",
+      "default": "",
+      "description": "Linked Discord server name"
+    },
+    "defaultChannelId": {
+      "type": "string",
+      "default": "",
+      "description": "Default numeric channel ID used when a task has no recipient"
+    },
+    "channelName": {
+      "type": "string",
+      "default": "",
+      "description": "Friendly name of the default Discord channel"
+    },
+    "notifyOnEvents": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": ["case.done", "problem.raised", "approval.needed"],
+      "description": "Office events routed to the default Discord channel"
+    }
+  }
+}

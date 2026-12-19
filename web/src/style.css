@@ -392,6 +392,61 @@ dialog { max-height: calc(100vh - 32px); overflow-y: auto; }
 .event-chip { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #eef1f7; border: 1px solid var(--line); font-size: .7rem; color: var(--ink); }
 .ext-config { display: block; margin-top: 3px; padding: 4px 7px; border-radius: 6px; background: #f5f7fb; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
 
+/* Extension content view: structured config, package files, docs and sandboxed custom HTML. */
+.ext-config-grid { display: grid; gap: 6px; margin-top: 8px; }
+.ext-config-item { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fd; font-size: .78rem; }
+.ext-config-key { font-weight: 600; color: var(--ink); }
+.ext-config-val { color: var(--muted); overflow-wrap: anywhere; }
+.ext-config-pre { margin: 0; width: 100%; white-space: pre-wrap; font-size: .72rem; color: var(--muted); }
+dialog.ext-view-dialog { width: min(760px, calc(100vw - 24px)); }
+.ext-view-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ext-view-head .row { gap: 8px; flex-wrap: wrap; }
+.ext-view-body { display: grid; gap: 14px; margin-top: 14px; }
+.ext-view-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.ext-view-field { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fd; }
+.ext-view-label { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ext-view-value { font-size: .84rem; color: var(--ink); overflow-wrap: anywhere; }
+.ext-view-section { display: grid; gap: 8px; }
+.ext-view-section h4 { margin: 0; font-size: .84rem; color: var(--ink); }
+.ext-file-table { max-height: 240px; overflow-y: auto; }
+.ext-file-table table { width: 100%; border-collapse: collapse; }
+.ext-file-table th, .ext-file-table td { text-align: left; padding: 6px 8px; font-size: .78rem; border-bottom: 1px solid var(--line); }
+.ext-manifest-pre, .ext-readme-pre { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fd; font-size: .76rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+.ext-view-frame { width: 100%; min-height: 320px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+:root.dark .ext-config-item, :root.dark .ext-view-field, :root.dark .ext-manifest-pre, :root.dark .ext-readme-pre { background: #0f1b35; }
+
+/* Easy manage extensions list: toolbar, filters, toggle switch and compact rows. */
+.ext-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.ext-search { flex: 1 1 240px; min-width: 180px; }
+.ext-filter-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.ext-notice { margin: 8px 0; padding: 8px 12px; border: 1px solid #b7e4c7; background: #eefaf3; color: #166534; border-radius: 8px; font-size: .84rem; }
+:root.dark .ext-notice { background: #0f2a20; border-color: #1f6f4a; color: #86efac; }
+.ext-presets-details { margin: 8px 0 12px; }
+.ext-presets-details summary { cursor: pointer; font-size: .82rem; color: var(--muted); margin-bottom: 6px; }
+.ext-presets-details .preset-row { margin-top: 6px; }
+.ext-manage-list { display: grid; gap: 10px; margin-top: 10px; }
+.ext-manage-row { display: grid; grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.ext-manage-row.off { opacity: .72; }
+.ext-manage-main { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.ext-manage-info { display: grid; gap: 2px; min-width: 0; }
+.ext-manage-info .row { gap: 6px; flex-wrap: wrap; align-items: center; }
+.ext-manage-info small { color: var(--muted); }
+.ext-key-chip { display: inline-block; padding: 1px 6px; border-radius: 6px; background: #eef1f7; border: 1px solid var(--line); font-size: .7rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+:root.dark .ext-key-chip { background: #14213d; }
+.ext-manage-meta { display: grid; gap: 3px; min-width: 0; font-size: .78rem; color: var(--muted); }
+.ext-manage-meta .channel-endpoint { display: block; margin: 0; }
+.ext-manage-actions { justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.ext-switch { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; margin-top: 2px; cursor: pointer; }
+.ext-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.ext-switch-track { width: 36px; height: 20px; border-radius: 999px; background: #cbd5e1; position: relative; transition: background .15s; display: inline-block; }
+.ext-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .25); transition: transform .15s; }
+.ext-switch input:checked + .ext-switch-track { background: var(--accent, #2747d6); }
+.ext-switch input:checked + .ext-switch-track::after { transform: translateX(16px); }
+.ext-switch input:disabled + .ext-switch-track { opacity: .55; cursor: wait; }
+.ext-empty { display: grid; gap: 8px; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; text-align: center; justify-items: center; margin-top: 10px; }
+.ext-empty .row { justify-content: center; }
+@media (max-width: 820px) { .ext-manage-row { grid-template-columns: 1fr; } .ext-manage-actions { justify-content: flex-start; } }
+
 /* Dashboard enhancements: Day/Night theme, compact money card, visual background runner view */
 :root.dark {
   color-scheme: dark;

@@ -32,6 +32,7 @@ const schema = z.object({
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_FLOOR: z.string().default("ground"),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  DISCORD_BOT_TOKEN: z.string().optional(),
   THREADS_ACCESS_TOKEN: z.string().optional(),
   THREADS_USER_ID: z.string().optional(),
   // Sign-in: Google and Microsoft reuse the app credentials above; generic OIDC has its own.

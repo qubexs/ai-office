@@ -8,7 +8,7 @@ import { TONE } from "./Dashboard";
 /** Actions that move money, change bank details or destroy data always get an extra confirmation step. */
 const HIGH_RISK = new Set(["payment", "bank_change", "delete"]);
 /** Actions that leave the office once approved. */
-const EXTERNAL = new Set(["send_email", "send_whatsapp", "send_telegram", "post_threads", "send_social"]);
+const EXTERNAL = new Set(["send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "send_social"]);
 const risk = (kind: string): "high" | "external" | "low" => (HIGH_RISK.has(kind) ? "high" : EXTERNAL.has(kind) ? "external" : "low");
 const RISK_LABEL = { high: "High risk", external: "Goes outside", low: "Internal" } as const;
 const RISK_TONE = { high: "bad", external: "warn", low: "ok" } as const;

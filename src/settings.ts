@@ -47,13 +47,37 @@ export function settingsRoutes(db: Db, config: Config) {
 
   router.get("/settings", async (_req, res) => {
     admin(res);
-    const [channels, prices, usage] = await Promise.all([
+    const [channels, prices, usage, messagingExts] = await Promise.all([
       rows<ChannelRow>(db, "SELECT * FROM social_channels ORDER BY label, key"),
       rows<{ model: string; input_per_million: number; output_per_million: number; currency: string; updated_at: string }>(db,
         "SELECT model,input_per_million,output_per_million,currency,updated_at FROM model_prices ORDER BY model"),
       rows<{ first_at: string | null; last_at: string | null; calls: number }>(db,
         "SELECT MIN(at) first_at, MAX(at) last_at, COUNT(*) calls FROM ai_usage"),
+      rows<{ key: string; token: string; config: string; active: number }>(db,
+        "SELECT key,token,config,active FROM extensions WHERE key IN ('telegram','discord')"),
     ]);
+    const telegram = messagingExts.find((e) => e.key === "telegram");
+    const discord = messagingExts.find((e) => e.key === "discord");
+    let telegramTokenSet = Boolean(config.TELEGRAM_BOT_TOKEN);
+    if (!telegramTokenSet && telegram?.active) {
+      if (telegram.token) telegramTokenSet = true;
+      else {
+        try {
+          const cfg = JSON.parse(telegram.config || "{}") as Record<string, unknown>;
+          if (typeof cfg.botToken === "string" && cfg.botToken) telegramTokenSet = true;
+        } catch { /* ignore invalid config */ }
+      }
+    }
+    let discordTokenSet = Boolean(config.DISCORD_BOT_TOKEN);
+    if (!discordTokenSet && discord?.active) {
+      if (discord.token) discordTokenSet = true;
+      else {
+        try {
+          const cfg = JSON.parse(discord.config || "{}") as Record<string, unknown>;
+          if (typeof cfg.botToken === "string" && cfg.botToken) discordTokenSet = true;
+        } catch { /* ignore invalid config */ }
+      }
+    }
     const providers = oauthProviders(config);
     res.json({
       app: { environment: config.NODE_ENV, origin: origin(config), database: "SQLite" },
@@ -74,7 +98,8 @@ export function settingsRoutes(db: Db, config: Config) {
         whatsapp: { configured: Boolean(config.WHATSAPP_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID),
           verifyTokenSet: Boolean(config.WHATSAPP_VERIFY_TOKEN), appSecretSet: Boolean(config.WHATSAPP_APP_SECRET),
           phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID ?? null, floor: config.WHATSAPP_FLOOR },
-        telegram: { configured: Boolean(config.TELEGRAM_BOT_TOKEN), botTokenSet: Boolean(config.TELEGRAM_BOT_TOKEN) },
+        telegram: { configured: telegramTokenSet, botTokenSet: telegramTokenSet },
+        discord: { configured: discordTokenSet, botTokenSet: discordTokenSet },
         threads: { configured: Boolean(config.THREADS_ACCESS_TOKEN && config.THREADS_USER_ID),
           accessTokenSet: Boolean(config.THREADS_ACCESS_TOKEN), userId: config.THREADS_USER_ID ?? null },
         mail: { provider: config.MAIL_PROVIDER, gmailReady: Boolean(config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET && config.GOOGLE_REFRESH_TOKEN),

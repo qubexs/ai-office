@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { api, type AdminChannel, type AIProvider, type ExtensionModule, type ModelPrice, type SettingsData } from "../api";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { api, type AdminChannel, type AIProvider, type ExtensionContentResponse, type ExtensionModule, type ModelPrice, type SettingsData } from "../api";
 import type { Report } from "../App";
 import { AI_PROVIDER_PRESETS, type AIProviderPreset } from "../aiProviderPresets";
 import { EXTENSION_PRESETS, type ExtensionPreset } from "../extensionPresets";
 import { SOCIAL_PRESETS as PRESETS } from "../socialPresets";
 import { Modal, Pill, sentence, when } from "../ui";
 import { WhatsAppQRLogin } from "./WhatsAppQR";
+import { TelegramQRLogin } from "./TelegramQR";
+import { DiscordQRLogin } from "./DiscordQR";
 import { useData, useList } from "../useList";
 
 type SettingsTab = "ai" | "social" | "integrations" | "general" | "advanced";
@@ -172,6 +174,253 @@ function ExtensionDialog({ module, preset, onClose, done }: {
   );
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function ConfigValues({ config }: { config: Record<string, unknown> }) {
+  const entries = Object.entries(config);
+  if (!entries.length) return <p className="hint">No custom configuration.</p>;
+  return (
+    <div className="ext-config-grid">
+      {entries.map(([key, value]) => (
+        <div key={key} className="ext-config-item">
+          <span className="ext-config-key">{key}</span>
+          {value !== null && typeof value === "object" ? (
+            <pre className="ext-config-pre">{JSON.stringify(value, null, 2)}</pre>
+          ) : (
+            <span className="ext-config-val">{typeof value === "boolean" ? (value ? "true" : "false") : String(value ?? "—")}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ExtensionContentDialog({ module, onClose, onChanged }: {
+  module: ExtensionModule; onClose: () => void; onChanged: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [content, setContent] = useState<ExtensionContentResponse>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string }>();
+  const [tab, setTab] = useState<"overview" | "config" | "package">("overview");
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    api<ExtensionContentResponse>(`/extensions/${module.id}/content`)
+      .then((res) => { setContent(res); setLoading(false); })
+      .catch((e) => { setError((e as Error).message); setLoading(false); });
+  }, [module.id]);
+
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+    load();
+  }, [load]);
+
+  const ext = content?.extension ?? module;
+
+  async function toggleActive() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/extensions/${module.id}/toggle`, {});
+      load();
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uninstall() {
+    if (!window.confirm(`Uninstall the ${ext.label} module?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/extensions/${module.id}/uninstall`, {});
+      onChanged();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function testModule() {
+    setBusy(true);
+    setTestResult(undefined);
+    try {
+      const answer = await api<{ ok: boolean; note?: string; error?: string }>(`/extensions/${module.id}/test`, {});
+      setTestResult({ ok: answer.ok, text: answer.ok ? answer.note ?? "The endpoint answered." : answer.error ?? answer.note ?? "The endpoint did not answer." });
+    } catch (e) {
+      setTestResult({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const pkg = content?.package;
+
+  return (
+    <dialog ref={ref} onClose={onClose} className="ext-view-dialog" aria-label={`${ext.label} details`}>
+      <div className="ext-view-head">
+        <div>
+          <div className="row">
+            <h2 style={{ margin: 0 }}>{ext.label}</h2>
+            <Pill tone={ext.active ? "ok" : "idle"}>{ext.active ? "Active" : "Inactive"}</Pill>
+            <Pill tone="info">{ext.category}</Pill>
+          </div>
+          <small className="agent-id">key: {ext.key}</small>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close">Close</button>
+      </div>
+
+      {ext.description && <p className="hint" style={{ marginTop: 8 }}>{ext.description}</p>}
+
+      <div className="dialog-tabs" role="tablist" aria-label="Extension content sections">
+        {([["overview", "Overview"], ["config", "Configuration"], ["package", "Package & Content"]] as const).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key}
+            className={`dialog-tab ${tab === key ? "on" : ""}`} onClick={() => setTab(key)}>
+            <strong>{label}</strong>
+            <small>{key === "overview" ? "Connection, events & status" : key === "config" ? "Custom settings" : "Files, docs & view"}</small>
+          </button>
+        ))}
+      </div>
+
+      {error && <p role="alert" className="error">{error}</p>}
+      {loading && <p className="hint">Loading extension content…</p>}
+
+      {!loading && tab === "overview" && (
+        <div className="ext-view-body">
+          <div className="ext-view-grid">
+            <div className="ext-view-field">
+              <span className="ext-view-label">Endpoint</span>
+              <code className="ext-view-value">{ext.endpoint || "No endpoint configured"}</code>
+            </div>
+            <div className="ext-view-field">
+              <span className="ext-view-label">Bearer token</span>
+              <span className="ext-view-value">{ext.tokenSet ? `Saved ${ext.tokenHint}` : "Not set"}</span>
+            </div>
+            <div className="ext-view-field">
+              <span className="ext-view-label">Signing secret</span>
+              <span className="ext-view-value">{ext.secretSet ? `Saved ${ext.secretHint}` : "Not set"}</span>
+            </div>
+            <div className="ext-view-field">
+              <span className="ext-view-label">Updated</span>
+              <span className="ext-view-value">{when(ext.updatedAt)}</span>
+            </div>
+          </div>
+
+          <div className="ext-view-section">
+            <h4>Subscribed events</h4>
+            {ext.events.length ? (
+              <div className="event-row">
+                {ext.events.map((event) => <span key={event} className="event-chip">{event}</span>)}
+              </div>
+            ) : <span className="hint">No events subscribed.</span>}
+          </div>
+
+          {testResult && (
+            <p className={testResult.ok ? "ok-text" : "error"}>{testResult.text}</p>
+          )}
+
+          <div className="dialog-actions" style={{ marginTop: 18 }}>
+            <button type="button" disabled={busy} onClick={() => void testModule()}>Test</button>
+            <button type="button" disabled={busy} onClick={() => void toggleActive()}>{ext.active ? "Deactivate" : "Activate"}</button>
+            <button type="button" disabled={busy} onClick={() => void uninstall()}>Uninstall</button>
+          </div>
+        </div>
+      )}
+
+      {!loading && tab === "config" && (
+        <div className="ext-view-body">
+          <ConfigValues config={ext.config} />
+        </div>
+      )}
+
+      {!loading && tab === "package" && (
+        <div className="ext-view-body">
+          {pkg?.installed ? (
+            <>
+              {pkg.meta && (
+                <div className="ext-view-grid">
+                  {typeof pkg.meta.archiveName === "string" && (
+                    <div className="ext-view-field">
+                      <span className="ext-view-label">Installed archive</span>
+                      <span className="ext-view-value">{pkg.meta.archiveName}</span>
+                    </div>
+                  )}
+                  {typeof pkg.meta.installedAt === "string" && (
+                    <div className="ext-view-field">
+                      <span className="ext-view-label">Installed at</span>
+                      <span className="ext-view-value">{when(pkg.meta.installedAt)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {pkg.files.length > 0 && (
+                <div className="ext-view-section">
+                  <h4>Package files ({pkg.files.length})</h4>
+                  <div className="table ext-file-table">
+                    <table>
+                      <thead><tr><th>File</th><th>Size</th><th>Modified</th></tr></thead>
+                      <tbody>
+                        {pkg.files.map((file) => (
+                          <tr key={file.name}>
+                            <td><code>{file.name}</code></td>
+                            <td>{formatBytes(file.size)}</td>
+                            <td>{when(file.modifiedAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {pkg.manifest && (
+                <div className="ext-view-section">
+                  <h4>Manifest</h4>
+                  <pre className="ext-manifest-pre">{JSON.stringify(pkg.manifest, null, 2)}</pre>
+                </div>
+              )}
+
+              {(pkg.readme || pkg.markdown) && (
+                <div className="ext-view-section">
+                  <h4>Documentation{pkg.readme ? ` · ${pkg.readme.name}` : ""}</h4>
+                  <pre className="ext-readme-pre">{pkg.readme?.content ?? pkg.markdown}</pre>
+                </div>
+              )}
+
+              {(pkg.html || pkg.content) && (
+                <div className="ext-view-section">
+                  <h4>Extension view{pkg.html ? ` · ${pkg.html.name}` : ""}</h4>
+                  <iframe
+                    className="ext-view-frame"
+                    title={`${ext.label} content view`}
+                    sandbox="allow-scripts"
+                    srcDoc={pkg.html?.content ?? pkg.content ?? ""}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="hint">No package files installed for this module. Use <strong>Install .zip</strong> to add files, documentation or a custom content view.</p>
+          )}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 const TABS: { key: SettingsTab; label: string; sub: string }[] = [
   { key: "ai", label: "AI Providers", sub: "Models & routing" },
   { key: "social", label: "Social Media", sub: "Channels & platforms" },
@@ -180,8 +429,26 @@ const TABS: { key: SettingsTab; label: string; sub: string }[] = [
   { key: "advanced", label: "Advanced", sub: "System & limits" },
 ];
 
+const SETTINGS_TABS: SettingsTab[] = ["ai", "social", "integrations", "general", "advanced"];
+
+function initialSettingsTab(): SettingsTab {
+  const hashParts = location.hash.replace(/^#/, "").split("/");
+  const fromHash = hashParts[0] === "settings" ? hashParts[1] : undefined;
+  const fromQuery = new URLSearchParams(location.search).get("tab");
+  const raw = (fromQuery ?? fromHash ?? "").toLowerCase();
+  if (raw === "extensions" || raw === "extension" || raw === "modules") return "integrations";
+  if (raw === "providers" || raw === "ai-providers") return "ai";
+  const match = SETTINGS_TABS.find((t) => t === raw);
+  return match ?? "ai";
+}
+
 export function Settings({ report }: { report: Report }) {
-  const [tab, setTab] = useState<SettingsTab>("ai");
+  const [tab, setTabState] = useState<SettingsTab>(initialSettingsTab);
+  const setTab = (next: SettingsTab) => {
+    setTabState(next);
+    const base = location.hash.replace(/^#/, "").split("/")[0] || "settings";
+    history.replaceState(null, "", `#${base}/${next}`);
+  };
   const [data, reload] = useData<SettingsData>("/settings", report);
   const [dialog, setDialog] = useState<{ channel?: AdminChannel; preset?: (typeof PRESETS)[number] }>();
   const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
@@ -191,6 +458,67 @@ export function Settings({ report }: { report: Report }) {
   const [extensions, reloadExtensions] = useList<ExtensionModule>("/extensions", report);
   const [extDialog, setExtDialog] = useState<{ module?: ExtensionModule; preset?: ExtensionPreset }>();
   const [extTested, setExtTested] = useState<Record<number, { ok: boolean; text: string }>>({});
+  const [extView, setExtView] = useState<ExtensionModule>();
+  const [extQuery, setExtQuery] = useState("");
+  const [extFilter, setExtFilter] = useState<"all" | "active" | "inactive">("all");
+  const [extNotice, setExtNotice] = useState("");
+  const [extUploading, setExtUploading] = useState(false);
+  const [extBusy, setExtBusy] = useState<number | null>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleZipUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("file", file);
+    setExtUploading(true);
+    setExtNotice("");
+    try {
+      const res = await fetch("/api/extensions/install-zip", {
+        method: "POST",
+        headers: { "x-office": "1" },
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Failed to install zip extension");
+      setExtNotice(`Installed "${data.key || file.name}" from ${file.name}.`);
+      void reloadExtensions();
+    } catch (err) {
+      report(err);
+    } finally {
+      setExtUploading(false);
+      if (zipInputRef.current) zipInputRef.current.value = "";
+    }
+  }
+
+  async function toggleExtensionActive(module: ExtensionModule) {
+    setExtBusy(module.id);
+    setExtNotice("");
+    try {
+      const res = await api<{ active: boolean }>(`/extensions/${module.id}/active`, { active: !module.active });
+      setExtNotice(`${module.label} is now ${res.active ? "active" : "inactive"}.`);
+      void reloadExtensions();
+    } catch (error) {
+      report(error);
+    } finally {
+      setExtBusy(null);
+    }
+  }
+
+  async function uninstallExtension(module: ExtensionModule) {
+    if (!window.confirm(`Uninstall the ${module.label} module?`)) return;
+    setExtBusy(module.id);
+    setExtNotice("");
+    try {
+      await api(`/extensions/${module.id}/uninstall`, {});
+      setExtNotice(`Uninstalled ${module.label}.`);
+      void reloadExtensions();
+    } catch (error) {
+      report(error);
+    } finally {
+      setExtBusy(null);
+    }
+  }
 
   if (!data) return <p>Loading settings…</p>;
 
@@ -231,6 +559,14 @@ export function Settings({ report }: { report: Report }) {
   const models = [...new Set(data.prices.map((p) => p.model))];
   const connectedChannels = data.channels.filter((c) => c.active).length;
   const activeExtensions = extensions?.filter((m) => m.active).length ?? 0;
+  const inactiveExtensions = (extensions?.length ?? 0) - activeExtensions;
+  const filteredExtensions = (extensions ?? []).filter((m) => {
+    if (extFilter === "active" && !m.active) return false;
+    if (extFilter === "inactive" && m.active) return false;
+    const q = extQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [m.label, m.key, m.category, m.description, m.endpoint, ...m.events].some((v) => v.toLowerCase().includes(q));
+  });
   const activeProviders = aiProviders?.filter((p) => p.active).length ?? 0;
 
   return (
@@ -394,10 +730,12 @@ export function Settings({ report }: { report: Report }) {
                 <p className="hint">Webhook: <code>/api/webhooks/whatsapp</code>. Uses <code>WHATSAPP_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, <code>WHATSAPP_VERIFY_TOKEN</code> and <code>WHATSAPP_APP_SECRET</code>.</p>
               </div>
               <div className="provider-card">
-                <div className="card-head"><h4>Telegram &amp; Threads</h4><Pill tone={integrations.telegram.configured || integrations.threads.configured ? "ok" : "idle"}>
-                  {integrations.telegram.configured || integrations.threads.configured ? "partly connected" : "recorded only"}</Pill></div>
+                <div className="card-head"><h4>Telegram, Discord &amp; Threads</h4><Pill tone={integrations.telegram.configured || integrations.discord.configured || integrations.threads.configured ? "ok" : "idle"}>
+                  {integrations.telegram.configured || integrations.discord.configured || integrations.threads.configured ? "partly connected" : "recorded only"}</Pill></div>
                 <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "not set"}</strong>
-                  <small>{integrations.telegram.botTokenSet ? "TELEGRAM_BOT_TOKEN set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
+                  <small>{integrations.telegram.botTokenSet ? "bot token saved" : "set TELEGRAM_BOT_TOKEN or use QR login"}</small></div>
+                <div className="status-line"><span>Discord bot</span><strong>{integrations.discord.configured ? "connected" : "not set"}</strong>
+                  <small>{integrations.discord.botTokenSet ? "bot token saved" : "set DISCORD_BOT_TOKEN or use QR login"}</small></div>
                 <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "not set"}</strong>
                   <small>User: {integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
               </div>
@@ -410,48 +748,121 @@ export function Settings({ report }: { report: Report }) {
         <>
           <section className="card">
             <div className="card-head">
-              <h3>Extension modules</h3>
-              <button className="primary" onClick={() => setExtDialog({})}>Add module</button>
+              <div>
+                <h3 style={{ margin: 0 }}>Extensions</h3>
+                <small className="muted">
+                  {extensions === undefined ? "Loading…" : `${extensions.length} installed · ${activeExtensions} active · ${inactiveExtensions} inactive`}
+                </small>
+              </div>
+              <div className="row">
+                <input type="file" ref={zipInputRef} accept=".zip" style={{ display: "none" }} onChange={handleZipUpload} />
+                <button disabled={extUploading} onClick={() => zipInputRef.current?.click()}>
+                  {extUploading ? "Installing…" : "Install .zip"}
+                </button>
+                <button className="primary" onClick={() => setExtDialog({})}>Add extension</button>
+              </div>
             </div>
-            <p className="hint">Add webhook, API, CRM, storage or automation modules whenever you need them. Every module can receive JSON POST calls with an optional bearer token and signing secret, subscribe to office events, and carry its own JSON config. Presets are just a starting point — edit any field before saving.</p>
-            <div className="preset-row">
-              {EXTENSION_PRESETS.map((preset) => (
-                <button key={preset.key} type="button" onClick={() => setExtDialog({ preset })}>+ {preset.label}</button>
-              ))}
+
+            <div className="ext-toolbar">
+              <input
+                type="search"
+                className="ext-search"
+                placeholder="Search extensions by name, key, event or category…"
+                value={extQuery}
+                onChange={(e) => setExtQuery(e.target.value)}
+                aria-label="Search extensions"
+              />
+              <div className="ext-filter-group" role="group" aria-label="Filter by status">
+                {(["all", "active", "inactive"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={extFilter === f ? "primary" : ""}
+                    onClick={() => setExtFilter(f)}
+                  >
+                    {f === "all" ? `All (${extensions?.length ?? 0})` : f === "active" ? `Active (${activeExtensions})` : `Inactive (${inactiveExtensions})`}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => void reloadExtensions()}>Refresh</button>
             </div>
-            {extensions === undefined ? <p className="report-empty">Loading modules…</p> : extensions.length ? (
-              <div className="channel-list">
-                {extensions.map((m) => (
-                  <div key={m.id} className={`channel extension ${m.active ? "" : "off"}`}>
-                    <div>
-                      <div className="row"><strong>{m.label}</strong><Pill tone={m.active ? "ok" : "idle"}>{m.active ? m.category : `${m.category} · off`}</Pill></div>
-                      <small className="agent-id">key: {m.key}</small>
-                      {m.description && <small>{m.description}</small>}
-                      <code className="channel-endpoint">{m.endpoint || "no endpoint yet"}</code>
-                      <small>{m.tokenSet ? `Token saved ${m.tokenHint}` : "No token"} · {m.secretSet ? `Secret saved ${m.secretHint}` : "No signing secret"}</small>
+
+            {extNotice && <p className="ext-notice" role="status">{extNotice}</p>}
+
+            <details className="ext-presets-details">
+              <summary>Start from a preset ({EXTENSION_PRESETS.length})</summary>
+              <div className="preset-row">
+                {EXTENSION_PRESETS.map((preset) => (
+                  <button key={preset.key} type="button" onClick={() => setExtDialog({ preset })}>+ {preset.label}</button>
+                ))}
+              </div>
+            </details>
+
+            {extensions === undefined ? <p className="report-empty">Loading extensions…</p> : extensions.length === 0 ? (
+              <div className="ext-empty">
+                <p><strong>No extensions installed yet.</strong></p>
+                <p className="hint">Install an extension <code>.zip</code> package or add a module manually. You can activate, deactivate, view, edit or uninstall extensions here anytime.</p>
+                <div className="row">
+                  <button disabled={extUploading} onClick={() => zipInputRef.current?.click()}>Install .zip</button>
+                  <button className="primary" onClick={() => setExtDialog({})}>Add extension</button>
+                </div>
+              </div>
+            ) : filteredExtensions.length === 0 ? (
+              <p className="report-empty">No extensions match your search or filter. <button type="button" className="link-btn" onClick={() => { setExtQuery(""); setExtFilter("all"); }}>Clear filters</button></p>
+            ) : (
+              <div className="ext-manage-list">
+                {filteredExtensions.map((m) => (
+                  <div key={m.id} className={`ext-manage-row ${m.active ? "" : "off"}`}>
+                    <div className="ext-manage-main">
+                      <label className="ext-switch" title={m.active ? "Deactivate extension" : "Activate extension"}>
+                        <input
+                          type="checkbox"
+                          checked={m.active}
+                          disabled={extBusy === m.id}
+                          onChange={() => void toggleExtensionActive(m)}
+                          aria-label={`${m.active ? "Deactivate" : "Activate"} ${m.label}`}
+                        />
+                        <span className="ext-switch-track" />
+                      </label>
+                      <div className="ext-manage-info">
+                        <div className="row">
+                          <button type="button" className="link-btn" onClick={() => setExtView(m)}><strong>{m.label}</strong></button>
+                          <Pill tone={m.active ? "ok" : "idle"}>{m.active ? "Active" : "Inactive"}</Pill>
+                          <span className="ext-key-chip">{m.key}</span>
+                          <span className="hint">{m.category}</span>
+                        </div>
+                        {m.description && <small>{m.description}</small>}
+                      </div>
+                    </div>
+                    <div className="ext-manage-meta">
+                      <code className="channel-endpoint">{m.endpoint || "No endpoint configured"}</code>
+                      <small>
+                        {m.tokenSet ? "Token saved" : "No token"} · {m.secretSet ? "Secret saved" : "No secret"}
+                        {Object.keys(m.config).length ? ` · ${Object.keys(m.config).length} config` : ""}
+                      </small>
                       {!!m.events.length && (
                         <div className="event-row">
-                          <span className="hint">Events:</span>
-                          {m.events.map((event) => <span key={event} className="event-chip">{event}</span>)}
+                          {m.events.slice(0, 4).map((event) => <span key={event} className="event-chip">{event}</span>)}
+                          {m.events.length > 4 && <span className="event-chip">+{m.events.length - 4}</span>}
                         </div>
                       )}
-                      {!!Object.keys(m.config).length && <code className="ext-config">{JSON.stringify(m.config)}</code>}
                       {extTested[m.id] && <small className={extTested[m.id].ok ? "ok-text" : "error"}>{extTested[m.id].text}</small>}
                     </div>
-                    <div className="row">
+                    <div className="ext-manage-actions row">
+                      <button onClick={() => setExtView(m)}>View</button>
                       <button onClick={() => void testExtension(m)}>Test</button>
-                      <button onClick={() => api(`/extensions/${m.id}/toggle`, {}).then(() => void reloadExtensions(), report)}>{m.active ? "Disable" : "Enable"}</button>
                       <button onClick={() => setExtDialog({ module: m })}>Edit</button>
-                      <button onClick={() => window.confirm(`Delete the ${m.label} module?`) &&
-                        api(`/extensions/${m.id}/delete`, {}).then(() => void reloadExtensions(), report)}>Delete</button>
+                      <button disabled={extBusy === m.id} onClick={() => void uninstallExtension(m)}>Uninstall</button>
                     </div>
                   </div>
                 ))}
               </div>
-            ) : <p className="report-empty">No extension modules yet. Add one above or pick a preset — Slack, Zapier, MCP, Google Sheets and more.</p>}
+            )}
           </section>
 
           <WhatsAppQRLogin report={report} />
+          <TelegramQRLogin report={report} />
+          <DiscordQRLogin report={report} />
 
           <div className="columns settings-columns" style={{ marginTop: 16 }}>
             <section className="card">
@@ -459,7 +870,9 @@ export function Settings({ report }: { report: Report }) {
               <div className="status-line"><span>WhatsApp Cloud API</span><strong>{integrations.whatsapp.configured ? "connected" : "recorded only"}</strong>
                 <small>{integrations.whatsapp.phoneNumberId ?? "no phone number id"} · {integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
               <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "recorded only"}</strong>
-                <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN"}</small></div>
+                <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN or use QR login"}</small></div>
+              <div className="status-line"><span>Discord bot</span><strong>{integrations.discord.configured ? "connected" : "recorded only"}</strong>
+                <small>{integrations.discord.botTokenSet ? "bot token set" : "set DISCORD_BOT_TOKEN or use QR login"}</small></div>
               <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "recorded only"}</strong>
                 <small>{integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
               <p className="hint">Tokens in <code>.env</code> are never shown here. Without credentials the action is recorded and waits for a person, so nothing is sent by accident.</p>
@@ -528,7 +941,7 @@ export function Settings({ report }: { report: Report }) {
                 <thead><tr><th>Group</th><th>Variables</th><th>Purpose</th></tr></thead>
                 <tbody>
                   <tr><td><strong>AI models</strong></td><td><code>MODEL_MODE</code>, <code>CLOUD_URL</code>, <code>CLOUD_MODEL</code>, <code>CLOUD_API_KEY</code>, <code>LOCAL_URL</code>, <code>LOCAL_MODEL</code>, <code>LOCAL_API_KEY</code></td><td>Cloud and local model providers. Set <code>MODEL_MODE=live</code> for real models.</td></tr>
-                  <tr><td><strong>Social &amp; bots</strong></td><td><code>WHATSAPP_*</code>, <code>TELEGRAM_BOT_TOKEN</code>, <code>THREADS_ACCESS_TOKEN</code>, <code>THREADS_USER_ID</code></td><td>Built-in WhatsApp, Telegram and Threads connectors. Custom channels live in Settings → Social Media.</td></tr>
+                  <tr><td><strong>Social &amp; bots</strong></td><td><code>WHATSAPP_*</code>, <code>TELEGRAM_BOT_TOKEN</code>, <code>DISCORD_BOT_TOKEN</code>, <code>THREADS_ACCESS_TOKEN</code>, <code>THREADS_USER_ID</code></td><td>Built-in WhatsApp, Telegram, Discord and Threads connectors. Custom channels live in Settings → Social Media.</td></tr>
                   <tr><td><strong>Extensions</strong></td><td><code>WEBHOOK_URL</code>, <code>WEBHOOK_SECRET</code>, <code>MAIL_PROVIDER</code>, <code>GMAIL_*</code>, <code>OUTLOOK_*</code></td><td>Webhook gateway for CRM, accounting and sending; email drafts.</td></tr>
                   <tr><td><strong>Sign-in</strong></td><td><code>GOOGLE_CLIENT_ID/SECRET</code>, <code>MS_*</code>, <code>OIDC_*</code>, <code>SSO_AUTO_CREATE</code>, <code>OAUTH_ALLOWED_DOMAINS</code></td><td>OAuth/SSO providers. Password and QR always work.</td></tr>
                   <tr><td><strong>Workers</strong></td><td><code>WORKER_NAME</code>, <code>WORKER_DEPARTMENT</code>, <code>WORKER_FLOOR</code></td><td>Run dedicated worker nodes per department or a wildcard worker.</td></tr>
@@ -545,6 +958,8 @@ export function Settings({ report }: { report: Report }) {
         onClose={() => setAiDialog(undefined)} done={() => { setAiDialog(undefined); void reloadAiProviders(); }} />}
       {extDialog && <ExtensionDialog module={extDialog.module} preset={extDialog.preset}
         onClose={() => setExtDialog(undefined)} done={() => { setExtDialog(undefined); void reloadExtensions(); }} />}
+      {extView && <ExtensionContentDialog module={extView}
+        onClose={() => setExtView(undefined)} onChanged={() => void reloadExtensions()} />}
     </>
   );
 }

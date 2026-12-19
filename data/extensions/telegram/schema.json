@@ -1,0 +1,38 @@
+{
+  "title": "Telegram Extension Config",
+  "type": "object",
+  "properties": {
+    "apiBase": {
+      "type": "string",
+      "default": "https://api.telegram.org",
+      "description": "Telegram Bot API base URL"
+    },
+    "botUsername": {
+      "type": "string",
+      "default": "",
+      "description": "Optional bot username label (e.g. @my_office_bot)"
+    },
+    "defaultChatId": {
+      "type": "string",
+      "default": "",
+      "description": "Default chat ID or @channel used when a task has no recipient"
+    },
+    "parseMode": {
+      "type": "string",
+      "enum": ["", "HTML", "MarkdownV2"],
+      "default": "",
+      "description": "Optional Telegram parse mode; leave empty for plain text"
+    },
+    "disableWebPagePreview": {
+      "type": "boolean",
+      "default": true,
+      "description": "Disable link previews in sent messages"
+    },
+    "notifyOnEvents": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": ["case.done", "problem.raised", "approval.needed"],
+      "description": "Office events routed to the default Telegram chat"
+    }
+  }
+}

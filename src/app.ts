@@ -21,6 +21,8 @@ import { aiProviderRoutes } from "./aiProviders.js";
 import { authRoutes } from "./sso.js";
 import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
 import { createWhatsAppExtensionRouter } from "./whatsappExtension.js";
+import { createTelegramExtensionRouter } from "./telegramExtension.js";
+import { createDiscordExtensionRouter } from "./discordExtension.js";
 
 const COOKIE = SESSION_COOKIE;
 const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
@@ -138,8 +140,18 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", (req, _res, next) => {
     if (req.method !== "GET") {
       const origin = req.headers.origin;
-      if (req.headers["x-office"] !== "1" || (origin && origin !== new URL(config.APP_ORIGIN).origin))
-        throw new Problem("request blocked", 403);
+      if (req.headers["x-office"] !== "1") {
+        if (origin) {
+          const expected = new URL(config.APP_ORIGIN);
+          const actual = new URL(origin);
+          const isLocalMatch = (expected.hostname === "localhost" || expected.hostname === "127.0.0.1") &&
+                               (actual.hostname === "localhost" || actual.hostname === "127.0.0.1") &&
+                               expected.port === actual.port;
+          if (!isLocalMatch && origin !== expected.origin) throw new Problem("request blocked", 403);
+        } else {
+          throw new Problem("request blocked", 403);
+        }
+      }
     }
     next();
   });
@@ -538,6 +550,8 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", aiProviderRoutes(db, config));
   app.use("/api", skillCollectionRoutes(db, config));
   app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter(db, config));
+  app.use("/api/telegram-ext", createTelegramExtensionRouter(db, config));
+  app.use("/api/discord-ext", createDiscordExtensionRouter(db, config));
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);

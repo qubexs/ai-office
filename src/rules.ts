@@ -12,7 +12,7 @@ export function decide(agent: Agent, kind: Kind, level: Level, templated = false
   if (ALWAYS_HUMAN.includes(kind)) return "approve";
   if (DRAFT.includes(kind)) return "auto";
   if (REVERSIBLE.includes(kind) && level !== "trainee") return "auto";
-  if ((kind === "send_email" || kind === "send_telegram" || kind === "post_threads" || kind === "send_social") && level === "senior" && templated)
+  if ((kind === "send_email" || kind === "send_telegram" || kind === "send_discord" || kind === "post_threads" || kind === "send_social") && level === "senior" && templated)
     return sequence % SPOT_CHECK_EVERY === 0 ? "approve" : "auto";
   return "approve";
 }
@@ -41,6 +41,11 @@ export function review(kind: Kind, p: Payload, order?: PurchaseOrder, alreadyPos
     if (!/^(@[A-Za-z][A-Za-z0-9_]{3,31}|-?\d{5,20})$/.test((p.to ?? "").trim()))
       problems.push("recipient is not one Telegram chat id or @channel");
     if (text.length > 4096) problems.push("Telegram text is longer than 4096 characters");
+  }
+  if (kind === "send_discord") {
+    if (!/^\d{5,25}$/.test((p.to ?? "").trim()))
+      problems.push("recipient is not one Discord channel id");
+    if (text.length > 2000) problems.push("Discord text is longer than 2000 characters");
   }
   if (kind === "post_threads") {
     if (!text.trim()) problems.push("Threads post is empty");

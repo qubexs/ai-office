@@ -7,7 +7,7 @@ import { useList } from "../useList";
 
 const STATUS: Record<string, [string, string]> = { planned: ["Planned", "idle"], active: ["Active", "info"], on_hold: ["On hold", "warn"], done: ["Done", "ok"] };
 const EMAIL = ["draft_email", "send_email"];
-const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "post_threads"];
+const TASK_KINDS = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads"];
 
 type Props = { me: Me; levels?: Level[]; reload: () => void; levelCode?: string; projectId?: string; report: Report };
 type Dialog = "level" | "rename" | "department" | "project";
@@ -378,6 +378,7 @@ function TaskDialog({ team, project, onClose, done, report }: {
         {allowed.map((k) => <option key={k} value={k}>{sentence(kindName(k))}</option>)}</select></label>
       {EMAIL.includes(kind) && <label>Recipient email<input name="recipient" type="email" required /></label>}
       {kind === "send_telegram" && <label>Telegram chat id or @channel<input name="recipient" required placeholder="@mediachannel or -1001234567890" /></label>}
+      {kind === "send_discord" && <label>Discord channel ID<input name="recipient" required pattern="[0-9]{5,25}" title="Numeric Discord channel ID" placeholder="123456789012345678" /></label>}
       {kind === "send_social" && (activeChannels.length ? (
         <label>Social channel<select name="recipient" required>
           {activeChannels.map((c) => <option key={c.key} value={c.key}>{c.label} ({c.key})</option>)}

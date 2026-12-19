@@ -22,6 +22,7 @@ const task = z.object({
   recipient: z.string().trim().max(120).default(""),
 });
 const telegramRecipient = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-?\d{5,20})$/;
+const discordChannel = /^\d{5,25}$/;
 const socialChannel = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
@@ -188,6 +189,8 @@ export function orgRoutes(db: Db, config: Config) {
       throw new Problem("an email task needs a recipient address");
     if (body.kind === "send_telegram" && !telegramRecipient.test(body.recipient))
       throw new Problem("a Telegram task needs a chat id or @channel");
+    if (body.kind === "send_discord" && !discordChannel.test(body.recipient))
+      throw new Problem("a Discord task needs a numeric channel id");
     if (body.kind === "send_social" && !socialChannel.test(body.recipient))
       throw new Problem("a social task needs one channel key from Settings");
     await tx(db, async (c) => {

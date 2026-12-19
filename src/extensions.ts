@@ -7,6 +7,12 @@ import { z } from "zod";
 import type { Config } from "./config.js";
 import { audit, exec, rows, type Db } from "./db.js";
 import { Problem, type Actor } from "./engine.js";
+import multer from "multer";
+import AdmZip from "adm-zip";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 interface ExtensionRow {
   id: number; key: string; label: string; category: string; description: string;
@@ -97,6 +103,89 @@ export function extensionRoutes(db: Db, _config: Config) {
     res.json(list.map(show));
   });
 
+  router.get("/extensions/:id/content", async (req, res) => {
+    admin(res);
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    const [row] = await rows<ExtensionRow>(db, "SELECT * FROM extensions WHERE id=?", [id]);
+    if (!row) throw new Problem("extension not found", 404);
+
+    const extDir = path.join(process.cwd(), "data", "extensions", row.key);
+    const files: { name: string; size: number; modifiedAt: string }[] = [];
+    let readme: { name: string; content: string } | null = null;
+    let html: { name: string; content: string } | null = null;
+    let manifest: Record<string, unknown> | null = null;
+    let meta: Record<string, unknown> | null = null;
+    let installed = false;
+
+    try {
+      const stat = await fs.stat(extDir);
+      if (stat.isDirectory()) {
+        installed = true;
+        const walk = async (dir: string, prefix = "") => {
+          const entries = await fs.readdir(dir, { withFileTypes: true });
+          for (const entry of entries) {
+            const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+              await walk(full, rel);
+            } else if (entry.isFile()) {
+              const st = await fs.stat(full);
+              files.push({ name: rel, size: st.size, modifiedAt: st.mtime.toISOString() });
+            }
+          }
+        };
+        await walk(extDir);
+        files.sort((a, b) => a.name.localeCompare(b.name));
+
+        try {
+          meta = JSON.parse(await fs.readFile(path.join(extDir, ".office-extension.json"), "utf8"));
+        } catch { /* optional metadata */ }
+
+        const manifestFile = files.find((f) => /(^|\/)(manifest|extension)\.json$/i.test(f.name));
+        if (manifestFile) {
+          try {
+            manifest = JSON.parse(await fs.readFile(path.join(extDir, manifestFile.name), "utf8"));
+          } catch { /* invalid manifest fallback */ }
+        }
+
+        const readmeFile = files.find((f) => /(^|\/)(readme|docs|documentation)(\.(md|markdown|txt|html?))?$/i.test(f.name));
+        if (readmeFile) {
+          const content = await fs.readFile(path.join(extDir, readmeFile.name), "utf8");
+          readme = { name: readmeFile.name, content: content.slice(0, 100_000) };
+        }
+
+        const htmlFile = files.find((f) => /(^|\/)(view|index|ui|content)\.html?$/i.test(f.name));
+        if (htmlFile) {
+          const content = await fs.readFile(path.join(extDir, htmlFile.name), "utf8");
+          html = { name: htmlFile.name, content: content.slice(0, 200_000) };
+        }
+      }
+    } catch {
+      installed = false;
+    }
+
+    const pickText = (...values: unknown[]): string | null => {
+      for (const value of values) {
+        if (typeof value === "string" && value.trim()) return value;
+      }
+      return null;
+    };
+
+    res.json({
+      extension: show(row),
+      package: {
+        installed,
+        files,
+        meta,
+        manifest,
+        readme,
+        html,
+        content: pickText(manifest?.content, manifest?.html, manifest?.view),
+        markdown: pickText(manifest?.markdown, manifest?.documentation, manifest?.readme, manifest?.docs),
+      },
+    });
+  });
+
   router.post("/extensions", async (req, res) => {
     const user = admin(res);
     const body = moduleSchema.parse(req.body);
@@ -141,12 +230,105 @@ export function extensionRoutes(db: Db, _config: Config) {
     res.json({ ok: true, active: Boolean(active) });
   });
 
+  router.post("/extensions/install-zip", upload.single("file"), async (req, res) => {
+    const user = admin(res);
+    const file = req.file;
+    if (!file) throw new Problem("no zip file uploaded", 400);
+
+    let zip: AdmZip;
+    try {
+      zip = new AdmZip(file.buffer);
+    } catch {
+      throw new Problem("invalid zip archive", 400);
+    }
+
+    const entries = zip.getEntries();
+    let manifestData: any = {};
+    const manifestEntry = entries.find((e) => {
+      const name = e.entryName.toLowerCase();
+      return name.endsWith("manifest.json") || name.endsWith("extension.json");
+    });
+    if (manifestEntry) {
+      try {
+        manifestData = JSON.parse(manifestEntry.getData().toString("utf8"));
+      } catch {
+        throw new Problem("invalid manifest.json in zip archive", 400);
+      }
+    }
+
+    const fallbackKey = path.basename(file.originalname || "extension", ".zip").toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 40);
+    const key = keyRule.parse(manifestData.key || fallbackKey);
+    const label = String(manifestData.label || fallbackKey).trim().slice(0, 80);
+    const category = String(manifestData.category || "custom").trim().toLowerCase().slice(0, 40);
+    const description = String(manifestData.description || "").trim().slice(0, 300);
+    const endpoint = String(manifestData.endpoint || "").trim();
+    const token = String(manifestData.token || "").trim();
+    const secret = String(manifestData.secret || "").trim();
+    const events = parseEvents(manifestData.events).join(",");
+    const config = parseConfig(manifestData.config);
+    const active = manifestData.active !== false ? 1 : 0;
+
+    const extDir = path.join(process.cwd(), "data", "extensions", key);
+    await fs.mkdir(extDir, { recursive: true });
+    zip.extractAllTo(extDir, true);
+    await fs.writeFile(
+      path.join(extDir, ".office-extension.json"),
+      JSON.stringify({ source: "zip", archiveName: file.originalname, installedAt: new Date().toISOString() }, null, 2),
+      "utf8",
+    );
+
+    const existing = await rows<{ id: number }>(db, "SELECT id FROM extensions WHERE key=?", [key]);
+    if (existing.length) {
+      await exec(db,
+        `UPDATE extensions SET label=?, category=?, description=?, endpoint=?,
+           token=CASE WHEN ?='' THEN token ELSE ? END,
+           secret=CASE WHEN ?='' THEN secret ELSE ? END,
+           events=?, config=?, active=?, updated_at=datetime('now') WHERE key=?`,
+        [label, category, description, endpoint, token, token, secret, secret, events, config, active, key]);
+      await audit(db, null, user.email, "extension_updated_zip", { key, label });
+      res.json({ ok: true, key, updated: true });
+    } else {
+      const { insertId } = await exec(db,
+        `INSERT INTO extensions(key,label,category,description,endpoint,token,secret,events,config,active)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        [key, label, category, description, endpoint, token, secret, events, config, active]);
+      await audit(db, null, user.email, "extension_installed_zip", { key, label });
+      res.status(201).json({ id: insertId, key, installed: true });
+    }
+  });
+
+  router.post("/extensions/:id/uninstall", async (req, res) => {
+    const user = admin(res);
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    const [row] = await rows<{ key: string }>(db, "SELECT key FROM extensions WHERE id=?", [id]);
+    if (!row) throw new Problem("extension not found", 404);
+    await exec(db, "DELETE FROM extensions WHERE id=?", [id]);
+    const extDir = path.join(process.cwd(), "data", "extensions", row.key);
+    await fs.rm(extDir, { recursive: true, force: true }).catch(() => {});
+    await audit(db, null, user.email, "extension_uninstalled", { key: row.key });
+    res.json({ ok: true });
+  });
+
+  router.post("/extensions/:id/active", async (req, res) => {
+    const user = admin(res);
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    const { active } = z.object({ active: z.boolean() }).parse(req.body);
+    const [row] = await rows<{ key: string }>(db, "SELECT key FROM extensions WHERE id=?", [id]);
+    if (!row) throw new Problem("extension not found", 404);
+    const val = active ? 1 : 0;
+    await exec(db, "UPDATE extensions SET active=?, updated_at=datetime('now') WHERE id=?", [val, id]);
+    await audit(db, null, user.email, active ? "extension_enabled" : "extension_disabled", { key: row.key });
+    res.json({ ok: true, active });
+  });
+
   router.post("/extensions/:id/delete", async (req, res) => {
     const user = admin(res);
     const id = z.coerce.number().int().positive().parse(req.params.id);
     const [row] = await rows<{ key: string }>(db, "SELECT key FROM extensions WHERE id=?", [id]);
     if (!row) throw new Problem("extension not found", 404);
     await exec(db, "DELETE FROM extensions WHERE id=?", [id]);
+    const extDir = path.join(process.cwd(), "data", "extensions", row.key);
+    await fs.rm(extDir, { recursive: true, force: true }).catch(() => {});
     await audit(db, null, user.email, "extension_deleted", { key: row.key });
     res.json({ ok: true });
   });

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Discord Extension</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7fc;
+    --card: #ffffff;
+    --ink: #1b2140;
+    --muted: #64708f;
+    --line: #dfe3f2;
+    --accent: #5865f2;
+    --accent-soft: #eef0ff;
+    --ok: #166534;
+    --ok-bg: #eefaf3;
+    --ok-line: #b7e4c7;
+    --code-bg: #111529;
+    --code-ink: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #13162a;
+      --card: #1b2040;
+      --ink: #f1f5f9;
+      --muted: #a5b0d0;
+      --line: #2d3560;
+      --accent: #8b95ff;
+      --accent-soft: #252b5a;
+      --ok: #86efac;
+      --ok-bg: #12291f;
+      --ok-line: #1f6f4a;
+      --code-bg: #0a0d1d;
+      --code-ink: #e2e8f0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: "IBM Plex Sans", system-ui, -apple-system, Segoe UI, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #5865f2, #404eed);
+    color: #fff;
+    margin-bottom: 14px;
+  }
+  .hero h1 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .72rem;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.2);
+    color: #fff;
+    font-weight: 600;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card h2 { margin: 0 0 8px; font-size: .82rem; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+  .step { display: flex; gap: 8px; margin: 6px 0; font-size: .84rem; }
+  .step b { color: var(--accent); flex: 0 0 auto; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code {
+    background: var(--accent-soft);
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: .8rem;
+  }
+  .endpoint-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: .8rem; }
+  .endpoint-row:last-child { border-bottom: 0; }
+  .endpoint-row span { color: var(--muted); text-align: right; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-size: .74rem;
+  }
+  .composer { display: grid; gap: 8px; }
+  .composer label { font-size: .78rem; color: var(--muted); display: grid; gap: 3px; }
+  .composer input, .composer textarea {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 9px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+  }
+  .composer textarea { min-height: 60px; resize: vertical; }
+  .payload {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    font-size: .76rem;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .status-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ok-line);
+    background: var(--ok-bg);
+    color: var(--ok);
+    font-size: .8rem;
+    margin-bottom: 12px;
+  }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <h1>Discord Bot Bridge <span class="badge">AI Office Extension</span></h1>
+    <span class="badge">v1.0.0</span>
+  </div>
+
+  <div class="status-line">
+    <strong>Active module</strong> — paste your Discord bot token in the QR login card, scan the QR code and authorize the bot in your server.
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Quick Setup</h2>
+      <div class="step"><b>1.</b><span>Create an application in the Discord Developer Portal and open <strong>Bot</strong>.</span></div>
+      <div class="step"><b>2.</b><span>Click <strong>Reset Token</strong> and copy the bot token.</span></div>
+      <div class="step"><b>3.</b><span>In <strong>Settings → Extensions → Discord QR login</strong>, paste the token and generate a QR code.</span></div>
+      <div class="step"><b>4.</b><span>Scan the QR or open the authorization link, choose your server and authorize the bot.</span></div>
+      <div class="step"><b>5.</b><span>Pick the default channel and send a test message or a <code>send_discord</code> task.</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Subscribed Events</h2>
+      <div class="chips">
+        <span class="chip">case.done</span>
+        <span class="chip">task.done</span>
+        <span class="chip">problem.raised</span>
+        <span class="chip">approval.needed</span>
+      </div>
+      <h2 style="margin-top:12px">Discord API Endpoints</h2>
+      <div class="endpoint-row"><strong>Verify bot</strong><span>GET /users/@me</span></div>
+      <div class="endpoint-row"><strong>Detect server</strong><span>GET /users/@me/guilds</span></div>
+      <div class="endpoint-row"><strong>List channels</strong><span>GET /guilds/{guild.id}/channels</span></div>
+      <div class="endpoint-row"><strong>Send message</strong><span>POST /channels/{channel.id}/messages</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Message Payload Preview</h2>
+    <div class="composer">
+      <label>Channel ID
+        <input id="channel" value="123456789012345678" />
+      </label>
+      <label>Message
+        <textarea id="text" maxlength="2000">Weekly report is ready for review.</textarea>
+      </label>
+    </div>
+    <pre class="payload" id="payload"></pre>
+  </div>
+
+<script>
+  const channel = document.getElementById("channel");
+  const text = document.getElementById("text");
+  const out = document.getElementById("payload");
+  function render() {
+    out.textContent = JSON.stringify({
+      method: "POST",
+      path: "/channels/" + (channel.value || "<channel_id>") + "/messages",
+      headers: {
+        authorization: "Bot <token>",
+        "content-type": "application/json"
+      },
+      body: {
+        content: text.value || "",
+        allowed_mentions: { parse: [] }
+      }
+    }, null, 2);
+  }
+  channel.addEventListener("input", render);
+  text.addEventListener("input", render);
+  render();
+</script>
+</body>
+</html>

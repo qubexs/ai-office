@@ -86,14 +86,60 @@ async function whatsappSend(c: Config, p: Payload, db: Conn | undefined, actionI
   return "recorded only (WhatsApp not configured)";
 }
 
-async function telegramSend(c: Config, p: Payload) {
-  if (!c.TELEGRAM_BOT_TOKEN) return "recorded only (Telegram not configured)";
-  if (!p.to) throw new Error("Telegram recipient is missing");
-  const res = await call(`https://api.telegram.org/bot${c.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+async function telegramSend(c: Config, p: Payload, db?: Conn) {
+  let token = c.TELEGRAM_BOT_TOKEN;
+  let defaultChat = "";
+  if (db) {
+    const [ext] = await rows<{ token: string; config: string; active: number }>(db,
+      "SELECT token,config,active FROM extensions WHERE key='telegram'");
+    if (ext?.active) {
+      if (!token) token = ext.token;
+      try {
+        const cfg = JSON.parse(ext.config || "{}") as Record<string, unknown>;
+        if (!token && typeof cfg.botToken === "string") token = cfg.botToken;
+        if (typeof cfg.defaultChatId === "string") defaultChat = cfg.defaultChatId.trim();
+      } catch { /* ignore invalid extension config */ }
+    }
+  }
+  if (!token) return "recorded only (Telegram not configured)";
+  const chatId = p.to || defaultChat;
+  if (!chatId) throw new Error("Telegram recipient is missing");
+  const res = await call(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: p.to, text: p.body ?? "", disable_web_page_preview: true }),
+    body: JSON.stringify({ chat_id: chatId, text: p.body ?? "", disable_web_page_preview: true }),
   });
   return `telegram message ${res.result?.message_id ?? "sent"}`;
+}
+
+async function discordSend(c: Config, p: Payload, db?: Conn) {
+  let token = c.DISCORD_BOT_TOKEN;
+  let defaultChannel = "";
+  let apiBase = "https://discord.com/api/v10";
+  if (db) {
+    const [ext] = await rows<{ token: string; config: string; active: number }>(db,
+      "SELECT token,config,active FROM extensions WHERE key='discord'");
+    if (ext?.active) {
+      if (!token) token = ext.token;
+      try {
+        const cfg = JSON.parse(ext.config || "{}") as Record<string, unknown>;
+        if (!token && typeof cfg.botToken === "string") token = cfg.botToken;
+        if (typeof cfg.apiBase === "string" && cfg.apiBase.trim()) apiBase = cfg.apiBase.trim();
+        if (typeof cfg.defaultChannelId === "string" && cfg.defaultChannelId.trim()) {
+          defaultChannel = cfg.defaultChannelId.trim();
+        } else if (typeof cfg.channelId === "string") {
+          defaultChannel = cfg.channelId.trim();
+        }
+      } catch { /* ignore invalid extension config */ }
+    }
+  }
+  if (!token) return "recorded only (Discord not configured)";
+  const channelId = (p.to || defaultChannel).trim();
+  if (!channelId) throw new Error("Discord recipient is missing");
+  const res = await call(`${apiBase.replace(/\/+$/, "")}/channels/${encodeURIComponent(channelId)}/messages`, {
+    method: "POST", headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ content: p.body ?? "", allowed_mentions: { parse: [] } }),
+  });
+  return `discord message ${res.id ?? "sent"}`;
 }
 
 async function threadsPost(c: Config, p: Payload) {
@@ -140,7 +186,8 @@ export function connector(config: Config, db?: Conn): Connector {
       if (kind === "draft_email" && config.MAIL_PROVIDER === "gmail") return gmailDraft(config, payload);
       if (kind === "draft_email" && config.MAIL_PROVIDER === "outlook") return outlookDraft(config, payload);
       if (kind === "send_whatsapp") return whatsappSend(config, payload, db, actionId);
-      if (kind === "send_telegram") return telegramSend(config, payload);
+      if (kind === "send_telegram") return telegramSend(config, payload, db);
+      if (kind === "send_discord") return discordSend(config, payload, db);
       if (kind === "post_threads") return threadsPost(config, payload);
       if (kind === "send_social") return socialPost(db, payload);
       if (!config.WEBHOOK_URL) return "recorded only (no external system connected)";

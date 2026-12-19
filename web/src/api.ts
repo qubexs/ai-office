@@ -137,6 +137,20 @@ export interface ExtensionModule {
   endpoint: string; tokenSet: boolean; tokenHint: string; secretSet: boolean; secretHint: string;
   events: string[]; config: Record<string, unknown>; active: boolean; createdAt: string; updatedAt: string;
 }
+export interface ExtensionContentFile { name: string; size: number; modifiedAt: string }
+export interface ExtensionContentResponse {
+  extension: ExtensionModule;
+  package: {
+    installed: boolean;
+    files: ExtensionContentFile[];
+    meta: Record<string, unknown> | null;
+    manifest: Record<string, unknown> | null;
+    readme: { name: string; content: string } | null;
+    html: { name: string; content: string } | null;
+    content: string | null;
+    markdown: string | null;
+  };
+}
 export interface AIProvider {
   id: number; key: string; label: string; endpoint: string; keySet: boolean; keyHint: string;
   model: string; fallbackModel: string; autoRoute: boolean; failover: boolean; isLocal: boolean;
@@ -159,6 +173,7 @@ export interface SettingsData {
   integrations: {
     whatsapp: { configured: boolean; verifyTokenSet: boolean; appSecretSet: boolean; phoneNumberId: string | null; floor: string };
     telegram: { configured: boolean; botTokenSet: boolean };
+    discord: { configured: boolean; botTokenSet: boolean };
     threads: { configured: boolean; accessTokenSet: boolean; userId: string | null };
     mail: { provider: string; gmailReady: boolean; outlookReady: boolean };
     webhook: { configured: boolean; host: string | null; secretSet: boolean };

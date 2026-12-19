@@ -1,0 +1,21 @@
+{
+  "key": "discord",
+  "label": "Discord",
+  "category": "messaging",
+  "description": "Send Discord messages, alerts and approval requests with a Discord Bot.",
+  "endpoint": "https://discord.com/api/v10",
+  "events": ["case.done", "task.done", "problem.raised", "approval.needed"],
+  "config": {
+    "apiBase": "https://discord.com/api/v10",
+    "applicationId": "",
+    "botUsername": "",
+    "guildId": "",
+    "guildName": "",
+    "defaultChannelId": "",
+    "channelName": "",
+    "notifyOnEvents": ["case.done", "problem.raised", "approval.needed"]
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

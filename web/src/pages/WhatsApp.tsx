@@ -4,6 +4,8 @@ import type { Report } from "../App";
 import { SOCIAL_PRESETS, type SocialPreset } from "../socialPresets";
 import { Empty, Modal, Pill, sentence, when } from "../ui";
 import { WhatsAppQRLogin } from "./WhatsAppQR";
+import { TelegramQRLogin } from "./TelegramQR";
+import { DiscordQRLogin } from "./DiscordQR";
 import { useData, useList } from "../useList";
 import { TONE } from "./Dashboard";
 
@@ -105,7 +107,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       .map((c) => ({ key: c.key, label: c.label, short: c.label.slice(0, 2).toUpperCase(), channel: c })),
   ];
   const builtin = [
-    { key: "whatsapp", label: "WhatsApp" }, { key: "telegram", label: "Telegram" }, { key: "threads", label: "Threads" },
+    { key: "whatsapp", label: "WhatsApp" }, { key: "telegram", label: "Telegram" }, { key: "discord", label: "Discord" }, { key: "threads", label: "Threads" },
   ];
   const activeChannel = list.find((c) => c.key === activeTab);
   const activePreset = SOCIAL_PRESETS.find((p) => p.key === activeTab);
@@ -115,7 +117,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       <div className="live-strip">
         <span className="live-dot" />
         <strong>Social media relationship hub is live</strong>
-        <small>Refreshes every 5 seconds · WhatsApp, Telegram, Threads and every connected social platform</small>
+        <small>Refreshes every 5 seconds · WhatsApp, Telegram, Discord, Threads and every connected social platform</small>
         <button type="button" onClick={() => void load()}>Refresh now</button>
       </div>
 
@@ -123,7 +125,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         {builtin.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={activeTab === t.key}
             className={`sm-tab ${activeTab === t.key ? "on" : ""}`} onClick={() => setActiveTab(t.key)}>
-            <i className={`sm-dot ${t.key === "whatsapp" ? (ready ? "ok" : "idle") : (data.actions.some((a) => a.kind === (t.key === "telegram" ? "send_telegram" : "post_threads")) ? "ok" : "idle")}`} />
+            <i className={`sm-dot ${t.key === "whatsapp" ? (ready ? "ok" : "idle") : (data.actions.some((a) => a.kind === (t.key === "telegram" ? "send_telegram" : t.key === "discord" ? "send_discord" : "post_threads")) ? "ok" : "idle")}`} />
             {t.label}
           </button>
         ))}
@@ -222,19 +224,41 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       )}
 
       {activeTab === "telegram" && (
-        <section className="card">
-          <div className="card-head">
-            <h3>Telegram media relationship</h3>
-            <Pill tone="info">Bot API</Pill>
-          </div>
-          <p className="hint">Monitor Telegram channels and groups, build media contacts and send approved updates through your bot.</p>
-          <div className="status-line" style={{ margin: "14px 0" }}>
-            <span>Telegram Bot Token</span>
-            <strong>Configured via <code>TELEGRAM_BOT_TOKEN</code></strong>
-            <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
-          </div>
-          <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
-        </section>
+        <>
+          <section className="card">
+            <div className="card-head">
+              <h3>Telegram media relationship</h3>
+              <Pill tone="info">Bot API</Pill>
+            </div>
+            <p className="hint">Monitor Telegram channels and groups, build media contacts and send approved updates through your bot.</p>
+            <div className="status-line" style={{ margin: "14px 0" }}>
+              <span>Telegram Bot Token</span>
+              <strong>Configured via Telegram extension or <code>TELEGRAM_BOT_TOKEN</code></strong>
+              <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
+            </div>
+            <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
+          </section>
+          <TelegramQRLogin report={report} />
+        </>
+      )}
+
+      {activeTab === "discord" && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <h3>Discord media relationship</h3>
+              <Pill tone="info">Discord Bot API</Pill>
+            </div>
+            <p className="hint">Monitor Discord servers and channels, build media contacts and send approved updates through your Discord bot.</p>
+            <div className="status-line" style={{ margin: "14px 0" }}>
+              <span>Discord Bot Token</span>
+              <strong>Configured via Discord extension QR login or <code>DISCORD_BOT_TOKEN</code></strong>
+              <small>Allows <code>send_discord</code> tasks with numeric channel IDs</small>
+            </div>
+            <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Discord message</strong> assigned to your hired Discord media agent.</p>
+          </section>
+          <DiscordQRLogin report={report} />
+        </>
       )}
 
       {activeTab === "threads" && (

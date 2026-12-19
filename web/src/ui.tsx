@@ -9,7 +9,7 @@ export const KIND_NAMES: Record<string, string> = {
   draft_email: "Draft an email", draft_document: "Draft a document", draft_invite: "Draft a meeting invite",
   file_document: "File a document", create_task: "Create a task list", update_crm: "Update the CRM",
   send_email: "Send an email", send_whatsapp: "Send a WhatsApp message", send_telegram: "Send a Telegram message",
-  post_threads: "Post to Threads", send_social: "Publish to a social channel", post_entry: "Post an accounting entry", payment: "Make a payment",
+  send_discord: "Send a Discord message", post_threads: "Post to Threads", send_social: "Publish to a social channel", post_entry: "Post an accounting entry", payment: "Make a payment",
   bank_change: "Change bank details", delete: "Delete records",
 };
 export const kindName = (kind: string) => KIND_NAMES[kind] ?? sentence(kind);
@@ -23,6 +23,7 @@ export const KIND_HINTS: Record<string, string> = {
   send_email: "Send email after approval.",
   send_whatsapp: "Reply on WhatsApp after approval.",
   send_telegram: "Send a Telegram message after approval.",
+  send_discord: "Send a Discord message after approval.",
   post_threads: "Publish a Threads post after approval.",
   send_social: "Publish to any configured social channel after approval.",
   post_entry: "Post an accounting entry after review.",

@@ -438,6 +438,93 @@ describe("office", () => {
     });
   });
 
+  describe("Discord extension QR flow", () => {
+    it("pairs a bot via QR, links the first text channel and sends messages", async () => {
+      const admin = await client("admin@x.test");
+      let guilds: { id: string; name: string }[] = [];
+      let lastMessage: { auth: string; body: any } | null = null;
+      const api = http.createServer((req, res) => {
+        let raw = "";
+        req.on("data", (chunk) => { raw += chunk; });
+        req.on("end", () => {
+          const send = (status: number, body: unknown) => {
+            res.writeHead(status, { "content-type": "application/json" });
+            res.end(JSON.stringify(body));
+          };
+          if (req.method === "GET" && req.url === "/users/@me") {
+            return send(200, { id: "123456789012345678", username: "office_bot" });
+          }
+          if (req.method === "GET" && req.url === "/users/@me/guilds") return send(200, guilds);
+          if (req.method === "GET" && req.url === "/guilds/987654321012345678/channels") {
+            return send(200, [
+              { id: "555555555555555555", name: "general", type: 0, position: 1 },
+              { id: "777777777777777777", name: "announcements", type: 5, position: 0 },
+              { id: "888888888888888888", name: "voice", type: 2, position: 0 },
+            ]);
+          }
+          if (req.method === "POST" && req.url === "/channels/555555555555555555/messages") {
+            lastMessage = { auth: String(req.headers.authorization ?? ""), body: JSON.parse(raw || "{}") };
+            return send(200, { id: "discord-message-1" });
+          }
+          send(404, { message: "not found" });
+        });
+      });
+      await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+      const apiBase = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+      let extId = 0;
+      try {
+        const created = await admin("/api/extensions", {
+          key: "discord", label: "Discord", category: "messaging", endpoint: "",
+          events: ["case.done", "task.done"], config: { apiBase }, active: true,
+        });
+        expect(created.status).toBe(201);
+        extId = created.body.id;
+
+        const started = await admin("/api/discord-ext/connect", { token: "test-discord-token" });
+        expect(started.status).toBe(200);
+        expect(started.body.status).toBe("qr_ready");
+        expect(started.body.botUsername).toBe("office_bot");
+        expect(started.body.link).toContain("https://discord.com/oauth2/authorize?client_id=123456789012345678");
+        expect(started.body.qr).toMatch(/^data:image\/png;base64,/);
+
+        // Simulate the person authorizing the bot into a server from the QR.
+        guilds = [{ id: "987654321012345678", name: "Office Server" }];
+        const deadline = Date.now() + 8000;
+        let status: any = null;
+        while (Date.now() < deadline) {
+          status = (await admin("/api/discord-ext/status")).body;
+          if (status.status === "connected") break;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        expect(status.status).toBe("connected");
+        expect(status.guildName).toBe("Office Server");
+        expect(status.channelId).toBe("555555555555555555");
+        expect(status.channelName).toBe("general");
+        expect(status.channels.map((c: any) => c.id)).toEqual(["777777777777777777", "555555555555555555"]);
+
+        const [row] = await rows<{ config: string }>(db, "SELECT config FROM extensions WHERE id=?", [extId]);
+        expect(JSON.parse(row!.config).defaultChannelId).toBe("555555555555555555");
+
+        const sent = await admin("/api/discord-ext/send", { message: "Hello from AI Office" });
+        expect(sent.status).toBe(200);
+        expect(sent.body).toMatchObject({ ok: true, messageId: "discord-message-1", channelId: "555555555555555555" });
+        expect(lastMessage!.auth).toBe("Bot test-discord-token");
+        expect(lastMessage!.body.content).toBe("Hello from AI Office");
+
+        const disconnected = await admin("/api/discord-ext/disconnect", {});
+        expect(disconnected.status).toBe(200);
+        expect(disconnected.body.status).toBe("disconnected");
+
+        // Remove the test row directly so the real data/extensions/discord package is not touched.
+        await exec(db, "DELETE FROM extensions WHERE id=?", [extId]);
+        extId = 0;
+      } finally {
+        if (extId) await exec(db, "DELETE FROM extensions WHERE id=?", [extId]).catch(() => {});
+        await new Promise<void>((resolve) => api.close(() => resolve()));
+      }
+    }, 15000);
+  });
+
   it("shows a department overview only to people who may see that department", async () => {
     const admin = await client("admin@x.test"), staff = await client("staff@x.test"), ops = await client("ops@x.test");
     const level = (await admin("/api/org")).body[0].code;
