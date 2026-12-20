@@ -1,0 +1,8 @@
+{
+  "title": "Facebook Extension Config",
+  "type": "object",
+  "properties": {
+    "pageId": { "type": "string", "default": "", "description": "Facebook Page ID" },
+    "accessToken": { "type": "string", "default": "", "description": "Page Access Token" }
+  }
+}

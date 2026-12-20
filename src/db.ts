@@ -1,6 +1,7 @@
 import sqlite3 from "sqlite3";
 import { open, type Database } from "sqlite";
 import { AGENTS, SKILL_COLLECTIONS } from "./office.js";
+import { seedExtensions } from "./extensions.js";
 
 /** Something you can run SQL on: the database itself, or the open transaction. */
 export interface Conn {
@@ -178,6 +179,8 @@ export async function migrate(db: Db): Promise<void> {
   for (const collection of SKILL_COLLECTIONS)
     await db.run("INSERT OR IGNORE INTO skill_collections(key,label,description,skills,builtin) VALUES(?,?,?,?,1)",
       [collection.key, collection.label, collection.description, JSON.stringify(collection.skills)]);
+
+  await seedExtensions(db);
 
   const [providerTemplate] = await db.all<{ ai_provider: string; ai_model: string }>(
     "SELECT ai_provider,ai_model FROM agents WHERE builtin=1 AND ai_provider<>'' ORDER BY id LIMIT 1");

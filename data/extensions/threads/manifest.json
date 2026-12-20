@@ -1,0 +1,19 @@
+{
+  "key": "threads",
+  "label": "Threads",
+  "category": "social",
+  "description": "Publish text threads up to 500 characters with Meta Threads API.",
+  "endpoint": "https://graph.threads.net/v1.0",
+  "events": ["case.done", "task.done", "approval.needed"],
+  "config": {
+    "apiBase": "https://graph.threads.net/v1.0",
+    "appId": "",
+    "appSecret": "",
+    "userId": "",
+    "username": "",
+    "accessToken": ""
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

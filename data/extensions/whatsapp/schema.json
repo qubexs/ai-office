@@ -1,0 +1,10 @@
+{
+  "title": "WhatsApp Extension Config",
+  "type": "object",
+  "properties": {
+    "verifyToken": { "type": "string", "default": "", "description": "Webhook verify token" },
+    "appSecret": { "type": "string", "default": "", "description": "Meta App Secret" },
+    "accessToken": { "type": "string", "default": "", "description": "WhatsApp Access Token" },
+    "phoneNumberId": { "type": "string", "default": "", "description": "Phone Number ID" }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "key": "tiktok",
+  "label": "TikTok",
+  "category": "social",
+  "description": "Publish video and content posts to TikTok.",
+  "endpoint": "",
+  "events": ["case.done", "task.done", "approval.needed"],
+  "config": {
+    "accessToken": ""
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

@@ -1,0 +1,26 @@
+{
+  "title": "LinkedIn Extension Config",
+  "type": "object",
+  "properties": {
+    "apiBase": {
+      "type": "string",
+      "default": "https://api.linkedin.com/v2",
+      "description": "LinkedIn API base URL"
+    },
+    "clientId": {
+      "type": "string",
+      "default": "",
+      "description": "LinkedIn Client ID"
+    },
+    "clientSecret": {
+      "type": "string",
+      "default": "",
+      "description": "LinkedIn Client Secret"
+    },
+    "accessToken": {
+      "type": "string",
+      "default": "",
+      "description": "LinkedIn Access Token"
+    }
+  }
+}

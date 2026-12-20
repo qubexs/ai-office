@@ -1,0 +1,15 @@
+{
+  "key": "facebook",
+  "label": "Facebook",
+  "category": "social",
+  "description": "Publish page feeds and updates to Facebook.",
+  "endpoint": "",
+  "events": ["case.done", "task.done", "approval.needed"],
+  "config": {
+    "pageId": "",
+    "accessToken": ""
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

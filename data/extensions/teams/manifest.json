@@ -1,0 +1,15 @@
+{
+  "key": "teams",
+  "label": "Microsoft Teams",
+  "category": "messaging",
+  "description": "Notify a Microsoft Teams channel about office activity.",
+  "endpoint": "",
+  "events": ["case.done", "problem.raised"],
+  "config": {
+    "webhookUrl": "",
+    "notifyOnEvents": ["case.done", "problem.raised"]
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

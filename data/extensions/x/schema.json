@@ -1,0 +1,26 @@
+{
+  "title": "X Extension Config",
+  "type": "object",
+  "properties": {
+    "apiBase": {
+      "type": "string",
+      "default": "https://api.x.com/2",
+      "description": "X API v2 base URL"
+    },
+    "clientId": {
+      "type": "string",
+      "default": "",
+      "description": "X OAuth2 Client ID"
+    },
+    "clientSecret": {
+      "type": "string",
+      "default": "",
+      "description": "X OAuth2 Client Secret"
+    },
+    "accessToken": {
+      "type": "string",
+      "default": "",
+      "description": "X Bearer Access Token"
+    }
+  }
+}

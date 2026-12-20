@@ -1,0 +1,5 @@
+{
+  "title": "n8n Extension Config",
+  "type": "object",
+  "properties": { "webhookUrl": { "type": "string", "default": "", "description": "n8n Webhook Node URL" } }
+}

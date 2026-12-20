@@ -1,0 +1,7 @@
+{
+  "title": "TikTok Extension Config",
+  "type": "object",
+  "properties": {
+    "accessToken": { "type": "string", "default": "", "description": "TikTok Access Token" }
+  }
+}

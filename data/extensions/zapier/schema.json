@@ -1,0 +1,5 @@
+{
+  "title": "Zapier Extension Config",
+  "type": "object",
+  "properties": { "webhookUrl": { "type": "string", "default": "", "description": "Zapier Catch Hook URL" } }
+}

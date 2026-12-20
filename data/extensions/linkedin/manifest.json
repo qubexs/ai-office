@@ -1,0 +1,19 @@
+{
+  "key": "linkedin",
+  "label": "LinkedIn",
+  "category": "social",
+  "description": "Publish professional posts with LinkedIn API.",
+  "endpoint": "https://api.linkedin.com/v2",
+  "events": ["case.done", "task.done", "approval.needed"],
+  "config": {
+    "apiBase": "https://api.linkedin.com/v2",
+    "clientId": "",
+    "clientSecret": "",
+    "userId": "",
+    "username": "",
+    "accessToken": ""
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

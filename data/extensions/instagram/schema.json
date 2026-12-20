@@ -1,0 +1,8 @@
+{
+  "title": "Instagram Extension Config",
+  "type": "object",
+  "properties": {
+    "instagramAccountId": { "type": "string", "default": "", "description": "Instagram Business Account ID" },
+    "accessToken": { "type": "string", "default": "", "description": "Meta Access Token" }
+  }
+}

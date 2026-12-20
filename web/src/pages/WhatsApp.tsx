@@ -6,6 +6,9 @@ import { Empty, Modal, Pill, sentence, when } from "../ui";
 import { WhatsAppQRLogin } from "./WhatsAppQR";
 import { TelegramQRLogin } from "./TelegramQR";
 import { DiscordQRLogin } from "./DiscordQR";
+import { ThreadsQRLogin } from "./ThreadsQR";
+import { XQRLogin } from "./XQR";
+import { LinkedInQRLogin } from "./LinkedInQR";
 import { useData, useList } from "../useList";
 import { TONE } from "./Dashboard";
 
@@ -99,15 +102,22 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
     }
   }
 
+  const builtin = [
+    { key: "whatsapp", label: "WhatsApp" },
+    { key: "telegram", label: "Telegram" },
+    { key: "discord", label: "Discord" },
+    { key: "threads", label: "Threads" },
+    { key: "x", label: "X / Twitter" },
+    { key: "linkedin", label: "LinkedIn" },
+  ];
+  const builtinKeys = new Set(builtin.map((b) => b.key));
   const list = channels ?? [];
   // Default media tabs are always present; any extra channel added in Settings appears after them.
   const media: { key: string; label: string; short: string; channel?: AdminChannel }[] = [
-    ...SOCIAL_PRESETS.map((p) => ({ key: p.key, label: p.label, short: p.short, channel: list.find((c) => c.key === p.key) })),
-    ...list.filter((c) => !SOCIAL_PRESETS.some((p) => p.key === c.key))
+    ...SOCIAL_PRESETS.filter((p) => !builtinKeys.has(p.key))
+      .map((p) => ({ key: p.key, label: p.label, short: p.short, channel: list.find((c) => c.key === p.key) })),
+    ...list.filter((c) => !builtinKeys.has(c.key) && !SOCIAL_PRESETS.some((p) => p.key === c.key))
       .map((c) => ({ key: c.key, label: c.label, short: c.label.slice(0, 2).toUpperCase(), channel: c })),
-  ];
-  const builtin = [
-    { key: "whatsapp", label: "WhatsApp" }, { key: "telegram", label: "Telegram" }, { key: "discord", label: "Discord" }, { key: "threads", label: "Threads" },
   ];
   const activeChannel = list.find((c) => c.key === activeTab);
   const activePreset = SOCIAL_PRESETS.find((p) => p.key === activeTab);
@@ -117,7 +127,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       <div className="live-strip">
         <span className="live-dot" />
         <strong>Social media relationship hub is live</strong>
-        <small>Refreshes every 5 seconds · WhatsApp, Telegram, Discord, Threads and every connected social platform</small>
+        <small>Refreshes every 5 seconds · WhatsApp, Telegram, Discord, Threads, X, LinkedIn and every connected social platform</small>
         <button type="button" onClick={() => void load()}>Refresh now</button>
       </div>
 
@@ -125,7 +135,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         {builtin.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={activeTab === t.key}
             className={`sm-tab ${activeTab === t.key ? "on" : ""}`} onClick={() => setActiveTab(t.key)}>
-            <i className={`sm-dot ${t.key === "whatsapp" ? (ready ? "ok" : "idle") : (data.actions.some((a) => a.kind === (t.key === "telegram" ? "send_telegram" : t.key === "discord" ? "send_discord" : "post_threads")) ? "ok" : "idle")}`} />
+            <i className={`sm-dot ${t.key === "whatsapp" ? (ready ? "ok" : "idle") : (data.actions.some((a) => a.kind === (t.key === "telegram" ? "send_telegram" : t.key === "discord" ? "send_discord" : t.key === "threads" ? "post_threads" : t.key === "x" ? "post_x" : "post_linkedin")) ? "ok" : "idle")}`} />
             {t.label}
           </button>
         ))}
@@ -262,19 +272,58 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       )}
 
       {activeTab === "threads" && (
-        <section className="card">
-          <div className="card-head">
-            <h3>Threads media relationship</h3>
-            <Pill tone="info">Threads API</Pill>
-          </div>
-          <p className="hint">Engage media accounts on Threads, draft media posts and publish approved updates automatically.</p>
-          <div className="status-line" style={{ margin: "14px 0" }}>
-            <span>Threads User ID & Access Token</span>
-            <strong>Configured via <code>THREADS_USER_ID</code></strong>
-            <small>Allows <code>post_threads</code> actions to publish text threads up to 500 characters</small>
-          </div>
-          <p className="hint">To publish, assign a task with type <strong>Post to Threads</strong> to your Threads media relationship agent and approve the generated draft.</p>
-        </section>
+        <>
+          <section className="card">
+            <div className="card-head">
+              <h3>Threads media relationship</h3>
+              <Pill tone="info">Threads API</Pill>
+            </div>
+            <p className="hint">Engage media accounts on Threads, draft media posts and publish approved updates automatically.</p>
+            <div className="status-line" style={{ margin: "14px 0" }}>
+              <span>Threads User ID & Access Token</span>
+              <strong>Configured via QR login or token</strong>
+              <small>Allows <code>post_threads</code> actions to publish text threads up to 500 characters</small>
+            </div>
+            <p className="hint">To publish, assign a task with type <strong>Post to Threads</strong> to your Threads media relationship agent and approve the generated draft.</p>
+          </section>
+          <ThreadsQRLogin report={report} />
+        </>
+      )}
+
+      {activeTab === "x" && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <h3>X / Twitter media relationship</h3>
+              <Pill tone="info">X API v2</Pill>
+            </div>
+            <p className="hint">Post tweets up to 280 characters via X API v2 or OAuth2 QR login.</p>
+            <div className="status-line" style={{ margin: "14px 0" }}>
+              <span>X Bearer Token & Client ID</span>
+              <strong>Configured via QR login or bearer token</strong>
+              <small>Allows <code>post_x</code> actions to publish tweets</small>
+            </div>
+          </section>
+          <XQRLogin report={report} />
+        </>
+      )}
+
+      {activeTab === "linkedin" && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <h3>LinkedIn professional updates</h3>
+              <Pill tone="info">LinkedIn API</Pill>
+            </div>
+            <p className="hint">Publish professional updates and articles to LinkedIn via OAuth or token.</p>
+            <div className="status-line" style={{ margin: "14px 0" }}>
+              <span>LinkedIn Access Token & Client ID</span>
+              <strong>Configured via QR login or access token</strong>
+              <small>Allows <code>post_linkedin</code> actions to publish updates</small>
+            </div>
+          </section>
+          <LinkedInQRLogin report={report} />
+        </>
       )}
 
       {activeChannel && (

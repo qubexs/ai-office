@@ -1,0 +1,18 @@
+{
+  "key": "whatsapp",
+  "label": "WhatsApp",
+  "category": "messaging",
+  "description": "Send and receive WhatsApp messages and alerts with Meta Cloud API or QR web session.",
+  "endpoint": "",
+  "events": ["case.done", "task.done", "problem.raised", "approval.needed"],
+  "config": {
+    "verifyToken": "",
+    "appSecret": "",
+    "accessToken": "",
+    "phoneNumberId": "",
+    "floor": "ground"
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

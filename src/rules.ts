@@ -12,7 +12,7 @@ export function decide(agent: Agent, kind: Kind, level: Level, templated = false
   if (ALWAYS_HUMAN.includes(kind)) return "approve";
   if (DRAFT.includes(kind)) return "auto";
   if (REVERSIBLE.includes(kind) && level !== "trainee") return "auto";
-  if ((kind === "send_email" || kind === "send_telegram" || kind === "send_discord" || kind === "post_threads" || kind === "send_social") && level === "senior" && templated)
+  if ((kind === "send_email" || kind === "send_telegram" || kind === "send_discord" || kind === "post_threads" || kind === "post_x" || kind === "post_linkedin" || kind === "send_social") && level === "senior" && templated)
     return sequence % SPOT_CHECK_EVERY === 0 ? "approve" : "auto";
   return "approve";
 }
@@ -50,6 +50,14 @@ export function review(kind: Kind, p: Payload, order?: PurchaseOrder, alreadyPos
   if (kind === "post_threads") {
     if (!text.trim()) problems.push("Threads post is empty");
     if (text.length > 500) problems.push("Threads posts are limited to 500 characters");
+  }
+  if (kind === "post_x") {
+    if (!text.trim()) problems.push("Tweet is empty");
+    if (text.length > 280) problems.push("Tweets are limited to 280 characters");
+  }
+  if (kind === "post_linkedin") {
+    if (!text.trim()) problems.push("LinkedIn post is empty");
+    if (text.length > 3000) problems.push("LinkedIn posts are limited to 3000 characters");
   }
   if (kind === "send_social") {
     if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test((p.to ?? "").trim()))

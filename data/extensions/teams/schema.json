@@ -1,0 +1,7 @@
+{
+  "title": "Microsoft Teams Extension Config",
+  "type": "object",
+  "properties": {
+    "webhookUrl": { "type": "string", "default": "", "description": "Teams Incoming Webhook or Power Automate URL" }
+  }
+}

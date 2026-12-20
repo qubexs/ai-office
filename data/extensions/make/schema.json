@@ -1,0 +1,5 @@
+{
+  "title": "Make.com Extension Config",
+  "type": "object",
+  "properties": { "webhookUrl": { "type": "string", "default": "", "description": "Make Custom Webhook URL" } }
+}

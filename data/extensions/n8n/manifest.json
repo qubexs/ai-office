@@ -1,0 +1,12 @@
+{
+  "key": "n8n",
+  "label": "n8n",
+  "category": "automation",
+  "description": "Forward events to a self-hosted n8n workflow.",
+  "endpoint": "",
+  "events": ["case.done", "task.done", "problem.raised"],
+  "config": { "webhookUrl": "" },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

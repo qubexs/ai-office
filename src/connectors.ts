@@ -142,16 +142,91 @@ async function discordSend(c: Config, p: Payload, db?: Conn) {
   return `discord message ${res.id ?? "sent"}`;
 }
 
-async function threadsPost(c: Config, p: Payload) {
-  if (!c.THREADS_ACCESS_TOKEN || !c.THREADS_USER_ID) return "recorded only (Threads not configured)";
-  const create = await call(`https://graph.threads.net/v1.0/${c.THREADS_USER_ID}/threads`, {
+async function threadsPost(c: Config, p: Payload, db?: Conn) {
+  let token = c.THREADS_ACCESS_TOKEN;
+  let userId = c.THREADS_USER_ID;
+  let apiBase = "https://graph.threads.net/v1.0";
+  if (db) {
+    const [ext] = await rows<{ token: string; config: string; active: number }>(db,
+      "SELECT token,config,active FROM extensions WHERE key='threads'");
+    if (ext?.active) {
+      if (!token) token = ext.token;
+      try {
+        const cfg = JSON.parse(ext.config || "{}") as Record<string, unknown>;
+        if (!token && typeof cfg.accessToken === "string") token = cfg.accessToken;
+        if (typeof cfg.userId === "string" && cfg.userId.trim()) userId = cfg.userId.trim();
+        if (typeof cfg.apiBase === "string" && cfg.apiBase.trim()) apiBase = cfg.apiBase.trim();
+      } catch { /* ignore */ }
+    }
+  }
+  if (!token || !userId) return "recorded only (Threads not configured)";
+  const create = await call(`${apiBase.replace(/\/+$/, "")}/${encodeURIComponent(userId)}/threads`, {
     method: "POST",
-    body: new URLSearchParams({ media_type: "TEXT", text: p.body ?? "", access_token: c.THREADS_ACCESS_TOKEN }),
+    body: new URLSearchParams({ media_type: "TEXT", text: p.body ?? "", access_token: token }),
   });
-  const published = await call(`https://graph.threads.net/v1.0/${c.THREADS_USER_ID}/threads_publish`, {
-    method: "POST", body: new URLSearchParams({ creation_id: create.id, access_token: c.THREADS_ACCESS_TOKEN }),
+  const published = await call(`${apiBase.replace(/\/+$/, "")}/${encodeURIComponent(userId)}/threads_publish`, {
+    method: "POST", body: new URLSearchParams({ creation_id: create.id, access_token: token }),
   });
   return `threads post ${published.id ?? create.id ?? "published"}`;
+}
+
+async function xPost(c: Config, p: Payload, db?: Conn) {
+  let token = c.X_ACCESS_TOKEN;
+  let apiBase = "https://api.x.com/2";
+  if (db) {
+    const [ext] = await rows<{ token: string; config: string; active: number }>(db,
+      "SELECT token,config,active FROM extensions WHERE key='x'");
+    if (ext?.active) {
+      if (!token) token = ext.token;
+      try {
+        const cfg = JSON.parse(ext.config || "{}") as Record<string, unknown>;
+        if (!token && typeof cfg.accessToken === "string") token = cfg.accessToken;
+        if (typeof cfg.apiBase === "string" && cfg.apiBase.trim()) apiBase = cfg.apiBase.trim();
+      } catch { /* ignore */ }
+    }
+  }
+  if (!token) return "recorded only (X not configured)";
+  const res = await call(`${apiBase.replace(/\/+$/, "")}/tweets`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ text: p.body ?? "" }),
+  });
+  return `x tweet ${res.data?.id ?? "posted"}`;
+}
+
+async function linkedinPost(c: Config, p: Payload, db?: Conn) {
+  let token = c.LINKEDIN_ACCESS_TOKEN;
+  let userId = c.LINKEDIN_USER_ID;
+  if (db) {
+    const [ext] = await rows<{ token: string; config: string; active: number }>(db,
+      "SELECT token,config,active FROM extensions WHERE key='linkedin'");
+    if (ext?.active) {
+      if (!token) token = ext.token;
+      try {
+        const cfg = JSON.parse(ext.config || "{}") as Record<string, unknown>;
+        if (!token && typeof cfg.accessToken === "string") token = cfg.accessToken;
+        if (typeof cfg.userId === "string" && cfg.userId.trim()) userId = cfg.userId.trim();
+      } catch { /* ignore */ }
+    }
+  }
+  if (!token) return "recorded only (LinkedIn not configured)";
+  const authorUrn = `urn:li:person:${userId || "me"}`;
+  const res = await call("https://api.linkedin.com/v2/ugcPosts", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "X-Restli-Protocol-Version": "2.0.0" },
+    body: JSON.stringify({
+      author: authorUrn,
+      lifecycleState: "PUBLISHED",
+      specificContent: {
+        "com.linkedin.ugc.ShareContent": {
+          shareCommentary: { text: p.body ?? "" },
+          shareMediaCategory: "NONE",
+        },
+      },
+      visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
+    }),
+  });
+  return `linkedin post ${res.id ?? "published"}`;
 }
 
 /**
@@ -188,7 +263,9 @@ export function connector(config: Config, db?: Conn): Connector {
       if (kind === "send_whatsapp") return whatsappSend(config, payload, db, actionId);
       if (kind === "send_telegram") return telegramSend(config, payload, db);
       if (kind === "send_discord") return discordSend(config, payload, db);
-      if (kind === "post_threads") return threadsPost(config, payload);
+      if (kind === "post_threads") return threadsPost(config, payload, db);
+      if (kind === "post_x") return xPost(config, payload, db);
+      if (kind === "post_linkedin") return linkedinPost(config, payload, db);
       if (kind === "send_social") return socialPost(db, payload);
       if (!config.WEBHOOK_URL) return "recorded only (no external system connected)";
       const body = JSON.stringify({ actionId, kind, payload, sentAt: new Date().toISOString() });

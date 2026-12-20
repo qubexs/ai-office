@@ -1,0 +1,36 @@
+{
+  "title": "Threads Extension Config",
+  "type": "object",
+  "properties": {
+    "apiBase": {
+      "type": "string",
+      "default": "https://graph.threads.net/v1.0",
+      "description": "Threads Graph API base URL"
+    },
+    "appId": {
+      "type": "string",
+      "default": "",
+      "description": "Meta App ID for OAuth pairing"
+    },
+    "appSecret": {
+      "type": "string",
+      "default": "",
+      "description": "Meta App Secret"
+    },
+    "userId": {
+      "type": "string",
+      "default": "",
+      "description": "Threads User ID"
+    },
+    "username": {
+      "type": "string",
+      "default": "",
+      "description": "Threads Username"
+    },
+    "accessToken": {
+      "type": "string",
+      "default": "",
+      "description": "Long-lived Threads Access Token"
+    }
+  }
+}

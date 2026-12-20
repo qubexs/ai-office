@@ -1,0 +1,16 @@
+{
+  "key": "instagram",
+  "label": "Instagram",
+  "category": "social",
+  "description": "Publish media posts and reels to Instagram Graph API.",
+  "endpoint": "",
+  "events": ["case.done", "task.done", "approval.needed"],
+  "config": {
+    "apiBase": "https://graph.facebook.com/v20.0",
+    "instagramAccountId": "",
+    "accessToken": ""
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

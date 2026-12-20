@@ -1,0 +1,12 @@
+{
+  "key": "make",
+  "label": "Make.com",
+  "category": "automation",
+  "description": "Trigger Make scenarios from office events.",
+  "endpoint": "",
+  "events": ["case.done", "task.done"],
+  "config": { "webhookUrl": "" },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

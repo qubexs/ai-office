@@ -35,6 +35,12 @@ const schema = z.object({
   DISCORD_BOT_TOKEN: z.string().optional(),
   THREADS_ACCESS_TOKEN: z.string().optional(),
   THREADS_USER_ID: z.string().optional(),
+  X_ACCESS_TOKEN: z.string().optional(),
+  X_USER_ID: z.string().optional(),
+  X_CLIENT_ID: z.string().optional(),
+  LINKEDIN_ACCESS_TOKEN: z.string().optional(),
+  LINKEDIN_USER_ID: z.string().optional(),
+  LINKEDIN_CLIENT_ID: z.string().optional(),
   // Sign-in: Google and Microsoft reuse the app credentials above; generic OIDC has its own.
   OIDC_ISSUER: z.string().optional(),
   OIDC_CLIENT_ID: z.string().optional(),

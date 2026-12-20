@@ -1,0 +1,19 @@
+{
+  "key": "x",
+  "label": "X / Twitter",
+  "category": "social",
+  "description": "Post tweets up to 280 characters with X API v2.",
+  "endpoint": "https://api.x.com/2",
+  "events": ["case.done", "task.done", "approval.needed"],
+  "config": {
+    "apiBase": "https://api.x.com/2",
+    "clientId": "",
+    "clientSecret": "",
+    "userId": "",
+    "username": "",
+    "accessToken": ""
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

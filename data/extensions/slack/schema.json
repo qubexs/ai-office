@@ -1,0 +1,8 @@
+{
+  "title": "Slack Extension Config",
+  "type": "object",
+  "properties": {
+    "webhookUrl": { "type": "string", "default": "", "description": "Slack Incoming Webhook URL" },
+    "channel": { "type": "string", "default": "#general", "description": "Target Slack channel" }
+  }
+}

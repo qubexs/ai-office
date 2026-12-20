@@ -3,7 +3,7 @@
 export type Department = string;
 export type Kind =
   | "draft_email" | "draft_document" | "draft_invite" | "file_document" | "create_task" | "update_crm"
-  | "send_email" | "send_whatsapp" | "send_telegram" | "send_discord" | "post_threads" | "send_social"
+  | "send_email" | "send_whatsapp" | "send_telegram" | "send_discord" | "post_threads" | "post_x" | "post_linkedin" | "send_social"
   | "post_entry" | "payment" | "bank_change" | "delete";
 export type Level = "trainee" | "junior" | "senior";
 
@@ -41,9 +41,9 @@ export const AGENTS: Record<string, Agent> = {
 };
 
 export const KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm",
-  "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "send_social", "post_entry", "payment", "bank_change", "delete"];
+  "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "post_x", "post_linkedin", "send_social", "post_entry", "payment", "bank_change", "delete"];
 /** Work that can be given to an agent from a project. Money and delete work needs the structured workflows. */
-export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "send_social"];
+export const TASK_KINDS: Kind[] = ["draft_email", "draft_document", "draft_invite", "file_document", "create_task", "update_crm", "send_email", "send_whatsapp", "send_telegram", "send_discord", "post_threads", "post_x", "post_linkedin", "send_social"];
 export const EMAIL_KINDS: Kind[] = ["draft_email", "send_email"];
 /** Work that needs a recipient: email address, Telegram chat id, Discord channel id or social channel key. */
 export const RECIPIENT_KINDS: Kind[] = [...EMAIL_KINDS, "send_telegram", "send_discord", "send_social"];

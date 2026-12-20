@@ -1,0 +1,12 @@
+{
+  "key": "zapier",
+  "label": "Zapier",
+  "category": "automation",
+  "description": "Connect office events to thousands of Zapier apps via Catch Hook.",
+  "endpoint": "",
+  "events": ["case.done", "task.done"],
+  "config": { "webhookUrl": "" },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

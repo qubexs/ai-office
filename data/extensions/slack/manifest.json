@@ -1,0 +1,16 @@
+{
+  "key": "slack",
+  "label": "Slack",
+  "category": "messaging",
+  "description": "Post office updates to a Slack channel via incoming webhook.",
+  "endpoint": "",
+  "events": ["case.done", "problem.raised", "approval.needed"],
+  "config": {
+    "webhookUrl": "",
+    "channel": "#general",
+    "notifyOnEvents": ["case.done", "problem.raised"]
+  },
+  "active": true,
+  "version": "1.0.0",
+  "author": "AI Office"
+}

@@ -23,6 +23,9 @@ import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } 
 import { createWhatsAppExtensionRouter } from "./whatsappExtension.js";
 import { createTelegramExtensionRouter } from "./telegramExtension.js";
 import { createDiscordExtensionRouter } from "./discordExtension.js";
+import { createThreadsExtensionRouter } from "./threadsExtension.js";
+import { createXExtensionRouter } from "./xExtension.js";
+import { createLinkedInExtensionRouter } from "./linkedinExtension.js";
 
 const COOKIE = SESSION_COOKIE;
 const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
@@ -552,6 +555,9 @@ export function createApp(db: Db, config: Config) {
   app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter(db, config));
   app.use("/api/telegram-ext", createTelegramExtensionRouter(db, config));
   app.use("/api/discord-ext", createDiscordExtensionRouter(db, config));
+  app.use("/api/threads-ext", createThreadsExtensionRouter(db, config));
+  app.use("/api/x-ext", createXExtensionRouter(db, config));
+  app.use("/api/linkedin-ext", createLinkedInExtensionRouter(db, config));
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);

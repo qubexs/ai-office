@@ -6,6 +6,12 @@ export interface ExtensionPreset {
 export const EXTENSION_PRESETS: ExtensionPreset[] = [
   { key: "telegram", label: "Telegram bot", category: "messaging",
     description: "Send Telegram messages, alerts and approval requests with a Telegram Bot.", hint: "Create a bot with @BotFather and paste its token into Bearer token, or set TELEGRAM_BOT_TOKEN.", events: "case.done, task.done, problem.raised, approval.needed" },
+  { key: "threads", label: "Threads", category: "social",
+    description: "Publish text threads up to 500 characters with Meta Threads API.", hint: "Connect with OAuth or paste your access token.", events: "case.done, task.done, approval.needed" },
+  { key: "x", label: "X / Twitter", category: "social",
+    description: "Post tweets up to 280 characters with X API v2.", hint: "Connect with OAuth2 or paste your bearer token.", events: "case.done, task.done, approval.needed" },
+  { key: "linkedin", label: "LinkedIn", category: "social",
+    description: "Publish professional updates with LinkedIn API.", hint: "Connect with OAuth or paste your access token.", events: "case.done, task.done, approval.needed" },
   { key: "webhook", label: "Webhook bridge", category: "automation",
     description: "Send office events to any HTTP endpoint with optional HMAC secret.", hint: "Any URL that accepts JSON POST requests.", events: "case.done, task.done, problem.raised" },
   { key: "slack", label: "Slack", category: "messaging",

@@ -89,6 +89,51 @@ export async function subscribedExtensions(db: Db, event: string): Promise<{ key
     .map((row) => ({ key: row.key, endpoint: row.endpoint, token: row.token, secret: row.secret }));
 }
 
+export async function seedExtensions(db: Db): Promise<void> {
+  if (process.env.NODE_ENV === "test") return;
+  const extRoot = path.join(process.cwd(), "data", "extensions");
+  try {
+    const entries = await fs.readdir(extRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const key = entry.name;
+      const dir = path.join(extRoot, key);
+      let manifest: any = {};
+      try {
+        const manifestContent = await fs.readFile(path.join(dir, "manifest.json"), "utf8");
+        manifest = JSON.parse(manifestContent);
+      } catch {
+        try {
+          const extContent = await fs.readFile(path.join(dir, "extension.json"), "utf8");
+          manifest = JSON.parse(extContent);
+        } catch {
+          continue;
+        }
+      }
+
+      const label = String(manifest.label || key).trim();
+      const category = String(manifest.category || "custom").trim().toLowerCase();
+      const description = String(manifest.description || "").trim();
+      const endpoint = String(manifest.endpoint || "").trim();
+      const events = parseEvents(manifest.events).join(",");
+      const config = parseConfig(manifest.config);
+      const active = manifest.active !== false ? 1 : 1;
+
+      await exec(db,
+        `INSERT INTO extensions(key,label,category,description,endpoint,token,secret,events,config,active)
+         VALUES(?,?,?,?,?,'','',?,?,?)
+         ON CONFLICT(key) DO UPDATE SET
+           label=COALESCE(NULLIF(excluded.label,''), label),
+           category=COALESCE(NULLIF(excluded.category,''), category),
+           description=COALESCE(NULLIF(excluded.description,''), description),
+           endpoint=CASE WHEN extensions.endpoint='' THEN excluded.endpoint ELSE extensions.endpoint END`,
+        [key, label, category, description, endpoint, events, config, active]);
+    }
+  } catch {
+    // extensions folder might not exist
+  }
+}
+
 export function extensionRoutes(db: Db, _config: Config) {
   const router = express.Router();
   const me = (res: Response) => res.locals.user as Actor;

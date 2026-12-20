@@ -1,6 +1,6 @@
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
-import { connect } from "./db.js";
+import { connect, migrate } from "./db.js";
 
 // Third-party libraries (whatsapp-web.js/puppeteer in particular) can reject
 // promises from internal event handlers. Log them instead of killing the web
@@ -14,6 +14,7 @@ process.on("uncaughtException", (error) => {
 
 const config = loadConfig();
 const db = connect(config.DATABASE_URL);
+await migrate(db);
 const server = createApp(db, config).listen(config.PORT, config.HOST, () =>
   console.log(`AI Office on http://${config.HOST}:${config.PORT}`));
 for (const signal of ["SIGINT", "SIGTERM"] as const)
