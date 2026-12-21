@@ -62,6 +62,12 @@ describe("rules", () => {
     expect(review("draft_email", { to: "a@b.co, c@d.co", body: "hi" })).toHaveLength(1);
     expect(review("send_email", { to: "a@b.co", body: "pay 1234 5678 9012" })).toHaveLength(1);
   });
+  it("accepts WhatsApp phone numbers and linked-device JIDs", () => {
+    expect(review("send_whatsapp", { to: "+60123456789", body: "hi" })).toHaveLength(0);
+    expect(review("send_whatsapp", { to: "31838642929788@lid", body: "hi" })).toHaveLength(0);
+    expect(review("send_whatsapp", { to: "60123456789@c.us", body: "hi" })).toHaveLength(0);
+    expect(review("send_whatsapp", { to: "not a number", body: "hi" })).toHaveLength(1);
+  });
   it("knows which addresses are local", () => {
     expect(isLocal("http://127.0.0.1:11434/v1")).toBe(true);
     expect(isLocal("https://api.example.com/v1")).toBe(false);

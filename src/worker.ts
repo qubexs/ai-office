@@ -13,6 +13,7 @@ let running = true;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { running = false; });
 
 await registerWorker(db, worker);
+await recover(db);
 console.log(`worker started: ${worker.id} departments=${worker.departments.join(",")} floors=${worker.floors.join(",")}`);
 let lastBeat = 0;
 try {

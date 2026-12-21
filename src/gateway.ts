@@ -114,7 +114,10 @@ async function ask(endpoint: string, apiKey: string, model: string, system: stri
     redirect: "error",
     signal: AbortSignal.timeout(120_000),
     headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-    body: JSON.stringify({ model, temperature: 0.2, messages: [
+    // Some OpenAI-compatible routers (OmniRoute, gpt-reserve) answer with
+    // tool_calls and an empty content string unless tool use is disabled. The
+    // office always wants plain text back, so ask for it explicitly.
+    body: JSON.stringify({ model, temperature: 0.2, tools: [], tool_choice: "none", messages: [
       { role: "system", content: system },
       { role: "user", content: `CASE DATA:\n${JSON.stringify(data)}` },
     ] }),

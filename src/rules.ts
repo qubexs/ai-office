@@ -34,7 +34,11 @@ export function review(kind: Kind, p: Payload, order?: PurchaseOrder, alreadyPos
     if (/[\r\n]/.test(p.subject ?? "")) problems.push("subject has a line break");
   }
   if (kind === "send_whatsapp") {
-    if (!/^\+?[0-9][0-9 ()-]{5,20}$/.test(p.to ?? "")) problems.push("recipient is not one valid phone number");
+    const to = (p.to ?? "").trim();
+    // Accept a normal phone number or a WhatsApp JID (phone@c.us / privacy@lid)
+    // so linked-device chats, including LID chats, can be replied to.
+    const isJid = /^\d{5,20}@(?:c\.us|lid)$/.test(to);
+    if (!isJid && !/^\+?[0-9][0-9 ()-]{5,20}$/.test(to)) problems.push("recipient is not one valid phone number");
     if (text.length > 4000) problems.push("WhatsApp text is longer than 4000 characters");
   }
   if (kind === "send_telegram") {

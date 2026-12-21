@@ -59,7 +59,10 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
         try {
           const digits = item.to_phone.replace(/[^0-9]/g, "");
           if (!digits) throw new Error("recipient phone number is missing digits");
-          const result = await client.sendMessage(`${digits}@c.us`, item.body);
+          // A saved JID (phone@c.us or privacy@lid) targets the exact chat; a
+          // bare number becomes a normal phone chat.
+          const target = item.to_phone.includes("@") ? item.to_phone : `${digits}@c.us`;
+          const result = await client.sendMessage(target, item.body);
           const id = result?.id?._serialized ?? result?.id?.id ?? "sent";
           await exec(db, "UPDATE whatsapp_outbox SET status='sent', note=?, updated_at=datetime('now') WHERE id=?",
             [`whatsapp message ${id}`, item.id]);
@@ -157,17 +160,28 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
         const body = text || (msg.hasMedia ? `[${msg.type || "media"} received]` : "");
         if (!body) return;
         // Direct chats normally arrive as <phone>@c.us. Newer WhatsApp builds can
-        // use privacy LIDs, so resolve the real phone number when possible. If a
-        // LID cannot be resolved, keep it unresolved so the reply stays blocked
-        // instead of risking sending to the wrong person.
-        let phone = fromRaw.endsWith("@lid") ? fromRaw : fromRaw.replace(/@.*$/, "");
-        if (fromRaw.endsWith("@lid")) {
+        // use privacy LIDs, so resolve the real phone-number JID when possible.
+        // When a LID cannot be resolved we keep the LID JID as the reply address:
+        // replying to that JID still reaches the same chat, while inventing a
+        // phone number could message the wrong person.
+        const lidDigits = fromRaw.replace(/@.*$/, "");
+        let phone = fromRaw;
+        const attached = [msg._data?.senderPn, msg._data?.sender_pn, msg._data?.fromPn];
+        const attachedJid = attached.find((value) => typeof value === "string" && value.endsWith("@c.us"));
+        if (typeof attachedJid === "string") {
+          phone = attachedJid;
+        } else if (fromRaw.endsWith("@lid")) {
           try {
             const contact = await msg.getContact?.();
-            const number = String(contact?.number ?? "").replace(/[^0-9]/g, "");
-            if (number) phone = number;
+            const contactId = contact?.id;
+            if (contactId?.server === "c.us" && contactId?.user) {
+              phone = `${contactId.user}@c.us`;
+            } else {
+              const number = String(contact?.number ?? "").replace(/[^0-9]/g, "");
+              if (number && number !== lidDigits) phone = `${number}@c.us`;
+            }
           } catch {
-            // Keep the unresolved LID; the report is still recorded.
+            // Keep the LID JID; the report is still recorded and can be replied to.
           }
         }
         const messageId = String(msg.id?._serialized ?? msg.id?.id ?? `wweb-${Date.now()}-${Math.random().toString(36).slice(2)}`);

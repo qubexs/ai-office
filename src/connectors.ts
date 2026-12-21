@@ -52,11 +52,12 @@ async function outlookDraft(c: Config, p: Payload) {
  * for the server process (which owns the linked browser) to send.
  */
 async function whatsappSend(c: Config, p: Payload, db: Conn | undefined, actionId: number) {
-  if ((p.to ?? "").includes("@lid")) {
-    throw new Error("WhatsApp recipient is a privacy ID; resolve the real phone number before replying");
-  }
+  const recipient = (p.to ?? "").trim();
   if (c.WHATSAPP_TOKEN && c.WHATSAPP_PHONE_NUMBER_ID) {
-    const to = (p.to ?? "").replace(/[^\d]/g, "");
+    if (recipient.includes("@lid")) {
+      throw new Error("WhatsApp Cloud API needs a real phone number, not a privacy ID");
+    }
+    const to = recipient.replace(/@.*$/, "").replace(/[^\d]/g, "");
     const res = await call(`https://graph.facebook.com/v20.0/${c.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
       method: "POST", headers: { authorization: `Bearer ${c.WHATSAPP_TOKEN}`, "content-type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: p.body ?? "" } }),
@@ -66,7 +67,9 @@ async function whatsappSend(c: Config, p: Payload, db: Conn | undefined, actionI
   if (db) {
     const [linked] = await rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_linked'");
     if (linked?.value === "1") {
-      const to = (p.to ?? "").replace(/[^\d]/g, "");
+      // Keep a full JID (phone@c.us or privacy@lid) so the linked phone can reply
+      // to the exact chat it received the report from.
+      const to = recipient.includes("@") ? recipient : recipient.replace(/[^\d]/g, "");
       await exec(db, `INSERT INTO whatsapp_outbox(action_id,to_phone,body,status,note,updated_at)
         VALUES(?,?,?,'pending',NULL,datetime('now'))
         ON CONFLICT(action_id) DO UPDATE SET to_phone=excluded.to_phone, body=excluded.body,

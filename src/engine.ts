@@ -292,4 +292,12 @@ export async function recover(db: Db) {
   await exec(db, "UPDATE cases SET status='queued' WHERE status='running' AND updated_at < datetime('now', '-10 minutes')");
   await exec(db, `UPDATE actions SET status='unknown', note='worker stopped mid-action: check the target system'
     WHERE status='running' AND updated_at < datetime('now', '-10 minutes')`);
+  // A case marked running that no live worker is working on was orphaned by a
+  // restart or crash. Put it back in the queue so work resumes after boot.
+  await exec(db, `UPDATE cases SET status='queued', updated_at=datetime('now')
+    WHERE status='running' AND id NOT IN (
+      SELECT current_case_id FROM worker_nodes
+      WHERE status='online' AND current_case_id IS NOT NULL
+        AND last_seen >= datetime('now', '-30 seconds')
+    )`);
 }
