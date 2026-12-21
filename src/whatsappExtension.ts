@@ -20,7 +20,16 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   let clientStatus = "disconnected"; // disconnected | initializing | qr_ready | connected
   let starting = false;
   let flushing = false;
+  let reconnectTimer: NodeJS.Timeout | null = null;
+  let initWatchdog: NodeJS.Timeout | null = null;
   const sessionDir = join(process.cwd(), ".wwebjs_auth", "session-ai-office-whatsapp");
+
+  function clearWatchdog() {
+    if (initWatchdog) {
+      clearTimeout(initWatchdog);
+      initWatchdog = null;
+    }
+  }
 
   function setLinked(value: boolean) {
     if (!db) return;
@@ -34,17 +43,23 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
       [value ? "1" : "0"]).catch(() => {});
   }
 
-  function resetClient() {
+  /** Close the current browser and wait for Chromium to release its profile lock. */
+  async function resetClient() {
+    clearWatchdog();
     const old = client;
     client = null;
     qrCodeData = "";
     starting = false;
     if (old) {
       try {
-        Promise.resolve(old.destroy()).catch(() => {});
+        await Promise.race([
+          Promise.resolve(old.destroy()).catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 8000)),
+        ]);
       } catch {
         // ignore destroy errors on an already dead browser
       }
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
 
@@ -79,9 +94,31 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     }
   }
 
+  /** Retry a dropped linked-device connection unless the user unlinked on purpose. */
+  function scheduleReconnect() {
+    if (!db || reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (!db) return;
+      void rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_unlinked'")
+        .then((found) => {
+          if (found[0]?.value !== "1" && !client && clientStatus !== "connected") {
+            console.log("WhatsApp reconnecting after connection loss…");
+            initClient();
+          }
+        })
+        .catch(() => {});
+    }, 10_000);
+    reconnectTimer.unref?.();
+  }
+
   // Initialize WhatsApp client
   function initClient() {
     if (client || starting) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     starting = true;
     clientStatus = "initializing";
 
@@ -103,8 +140,23 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     }
     client = c;
 
+    // whatsapp-web.js can be slow or stall during startup (authenticated but
+    // READY never fires, so no message listeners get attached). Initial sync
+    // with many chats can legitimately take a couple of minutes, so only give
+    // up and restart the browser after 4 minutes without READY.
+    initWatchdog = setTimeout(() => {
+      if (client === c && clientStatus === "initializing") {
+        console.warn("WhatsApp initialization is stuck (no ready event); restarting browser…");
+        void resetClient().then(() => {
+          if (clientStatus !== "connected") initClient();
+        });
+      }
+    }, 240_000);
+    initWatchdog.unref?.();
+
     c.on("qr", async (qr: string) => {
       try {
+        clearWatchdog();
         qrCodeData = await qrcode.toDataURL(qr);
         clientStatus = "qr_ready";
         setLinked(false);
@@ -114,31 +166,43 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     });
 
     c.on("ready", () => {
+      clearWatchdog();
       clientStatus = "connected";
       qrCodeData = "";
       starting = false;
       setLinked(true);
       setUnlinked(false);
-      console.log("WhatsApp Web Client is ready!");
+      const me = c.info?.wid?._serialized ?? c.info?.wid?.user ?? "unknown";
+      const name = c.info?.pushname ?? "";
+      console.log(`WhatsApp Web Client is ready! linked=${me} name=${name}`);
       void flushOutbox();
+      void catchUp();
     });
 
     c.on("authenticated", () => {
       console.log("WhatsApp Client authenticated!");
     });
 
+    c.on("change_state", (state: string) => {
+      console.log("WhatsApp connection state:", state);
+    });
+
     c.on("auth_failure", (msg: string) => {
       console.error("WhatsApp Auth failure", msg);
+      clearWatchdog();
       setLinked(false);
-      if (client === c) resetClient();
+      if (client === c) void resetClient();
       clientStatus = "disconnected";
+      scheduleReconnect();
     });
 
     c.on("disconnected", (reason: string) => {
       console.log("WhatsApp disconnected:", reason);
+      clearWatchdog();
       setLinked(false);
-      if (client === c) resetClient();
+      if (client === c) void resetClient();
       clientStatus = "disconnected";
+      scheduleReconnect();
     });
 
     // A stray 'error' event on an EventEmitter would otherwise throw and kill Node.
@@ -146,9 +210,19 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
       console.error("WhatsApp client error:", err);
     });
 
-    c.on("message", async (msg: any) => {
+    const handled = new Set<string>();
+    const handleMessage = async (msg: any, source: string) => {
       try {
-        console.log(`WhatsApp event: from=${msg.from ?? ""} fromMe=${Boolean(msg.fromMe)} type=${msg.type ?? "text"} media=${Boolean(msg.hasMedia)}`);
+        const rawId = String(msg?.id?._serialized ?? msg?.id?.id ?? "");
+        if (rawId) {
+          if (handled.has(rawId)) return;
+          handled.add(rawId);
+          if (handled.size > 500) {
+            const first = handled.values().next().value;
+            if (first) handled.delete(first);
+          }
+        }
+        console.log(`WhatsApp ${source}: from=${msg.from ?? ""} to=${msg.to ?? ""} fromMe=${Boolean(msg.fromMe)} type=${msg.type ?? "text"} media=${Boolean(msg.hasMedia)}`);
         if (!db || !config) {
           console.log("WhatsApp message received (no database connected):", msg.from);
           return;
@@ -192,7 +266,35 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
       } catch (e) {
         console.error("Failed to ingest incoming WhatsApp message", e);
       }
-    });
+    };
+
+    // Reports that arrived while the browser was offline or still starting up
+    // stay unread in WhatsApp Web; read them once so they are not lost.
+    const catchUp = async () => {
+      if (!db || !config || client !== c) return;
+      try {
+        const chats = await c.getChats();
+        let fetched = 0;
+        for (const chat of chats ?? []) {
+          if (!chat?.unreadCount) continue;
+          const id = String(chat.id?._serialized ?? "");
+          if (!id || id.endsWith("@g.us") || id.endsWith("@broadcast") || id.includes("newsletter")) continue;
+          const msgs = await chat.fetchMessages({ limit: Math.min(Number(chat.unreadCount) + 5, 20) });
+          fetched += msgs.length;
+          for (const m of msgs) await handleMessage(m, "catch-up");
+        }
+        if (fetched) console.log(`WhatsApp catch-up checked ${fetched} unread message(s)`);
+      } catch (e) {
+        console.error("WhatsApp catch-up failed:", e);
+      }
+    };
+
+    // Listen on both events and dedupe by message id. "message" only fires for
+    // incoming chats; "message_create" also fires for the linked phone's own
+    // messages (logged, then ignored as fromMe) and gives a fallback if a
+    // WhatsApp Web build fails to emit "message".
+    c.on("message", (msg: any) => { void handleMessage(msg, "message"); });
+    c.on("message_create", (msg: any) => { void handleMessage(msg, "message_create"); });
 
     // whatsapp-web.js has internal async event handlers that can reject with
     // "auth timeout" when the QR expires. Catch it here so it can never crash
@@ -201,10 +303,11 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
       .then(() => c.initialize())
       .catch((err: any) => {
         console.error("WhatsApp initialization failed:", err);
-        if (client === c) resetClient();
+        if (client === c) void resetClient();
         clientStatus = "disconnected";
         starting = false;
         setLinked(false);
+        scheduleReconnect();
       });
   }
 
@@ -232,25 +335,26 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   }
 
   router.get("/status", (_req, res) => {
-    res.json({ status: clientStatus, qr: qrCodeData });
+    const me = client?.info?.wid?._serialized ?? client?.info?.wid?.user ?? null;
+    res.json({ status: clientStatus, qr: qrCodeData, me, name: client?.info?.pushname ?? null });
   });
 
-  router.post("/connect", (_req, res) => {
+  router.post("/connect", async (_req, res) => {
     setUnlinked(false);
     if (clientStatus === "connected") {
       return void res.json({ ok: true, status: clientStatus });
     }
     if (clientStatus === "disconnected") {
-      resetClient();
+      await resetClient();
       initClient();
     }
     res.json({ ok: true, status: clientStatus });
   });
 
   // Force a brand-new QR (e.g. the previous code expired).
-  router.post("/restart", (_req, res) => {
+  router.post("/restart", async (_req, res) => {
     setUnlinked(false);
-    resetClient();
+    await resetClient();
     initClient();
     res.json({ ok: true, status: clientStatus });
   });
