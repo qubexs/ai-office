@@ -80,7 +80,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   const [msgPage, setMsgPage] = useState(1);
   const [actionPage, setActionPage] = useState(1);
 
-  if (!data) return <p>Loading social media…</p>;
+  if (!data || !telegramData) return <p>Loading social media…</p>;
 
   const st = data.status, s = data.summary;
   const ready = st.extensionActive && st.verifyTokenConfigured && st.appSecretConfigured;
