@@ -8,6 +8,7 @@ import type { Config } from "./config.js";
 import { audit, exec, rows, type Db } from "./db.js";
 import { Problem, type Actor } from "./engine.js";
 import { oauthProviders } from "./sso.js";
+import { hashPassword } from "./auth.js";
 
 interface ChannelRow {
   id: number; key: string; label: string; endpoint: string; token: string; active: number; created_at: string;
@@ -45,9 +46,71 @@ export function settingsRoutes(db: Db, config: Config) {
     res.json(await rows(db, "SELECT id,key,label,active,(token<>'') tokenSet FROM social_channels ORDER BY label, key"));
   });
 
+  router.get("/users", async (_req, res) => {
+    admin(_req as unknown as Response);
+    res.json(await rows<{ id: number; email: string; role: string; department: string; floor: string; active: number }>(
+      db, "SELECT id,email,role,department,floor,active FROM users ORDER BY email"
+    ));
+  });
+
+  router.post("/users", async (req, res) => {
+    const user = admin(res);
+    const schema = z.object({
+      email: z.string().email(),
+      password: z.string().min(4),
+      role: z.enum(["admin", "approver", "staff"]),
+      department: z.string().min(1),
+      floor: z.string().default("*"),
+      active: z.boolean().default(true),
+    });
+    const body = schema.parse(req.body);
+    const exists = await rows(db, "SELECT 1 FROM users WHERE email=?", [body.email]);
+    if (exists.length) throw new Problem("user with that email already exists", 409);
+    const hashed = await hashPassword(body.password);
+    const { insertId } = await exec(db,
+      "INSERT INTO users(email,password_hash,role,department,floor,active) VALUES(?,?,?,?,?,?)",
+      [body.email, hashed, body.role, body.department, body.floor, body.active ? 1 : 0]);
+    await audit(db, null, user.email, "user_added", { email: body.email, role: body.role, department: body.department });
+    res.status(201).json({ id: insertId });
+  });
+
+  router.post("/users/:id", async (req, res) => {
+    const user = admin(res);
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    const schema = z.object({
+      role: z.enum(["admin", "approver", "staff"]),
+      department: z.string().min(1),
+      floor: z.string().default("*"),
+      active: z.boolean(),
+      password: z.string().optional(),
+    });
+    const body = schema.parse(req.body);
+    if (body.password) {
+      const hashed = await hashPassword(body.password);
+      await exec(db, "UPDATE users SET role=?, department=?, floor=?, active=?, password_hash=? WHERE id=?",
+        [body.role, body.department, body.floor, body.active ? 1 : 0, hashed, id]);
+    } else {
+      await exec(db, "UPDATE users SET role=?, department=?, floor=?, active=? WHERE id=?",
+        [body.role, body.department, body.floor, body.active ? 1 : 0, id]);
+    }
+    await audit(db, null, user.email, "user_changed", { id, role: body.role, department: body.department, active: body.active });
+    res.json({ ok: true });
+  });
+
+  router.post("/users/:id/delete", async (req, res) => {
+    const user = admin(res);
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    const [target] = await rows<{ email: string }>(db, "SELECT email FROM users WHERE id=?", [id]);
+    if (!target) throw new Problem("user not found", 404);
+    if (target.email === user.email) throw new Problem("you cannot delete your own admin account", 400);
+    await exec(db, "DELETE FROM users WHERE id=?", [id]);
+    await audit(db, null, user.email, "user_deleted", { id, email: target.email });
+    res.json({ ok: true });
+  });
+
   router.get("/settings", async (_req, res) => {
     admin(res);
-    const [channels, prices, usage, messagingExts] = await Promise.all([
+    const [channels, prices, usage, messagingExts, users] = await Promise.all([
       rows<ChannelRow>(db, "SELECT * FROM social_channels ORDER BY label, key"),
       rows<{ model: string; input_per_million: number; output_per_million: number; currency: string; updated_at: string }>(db,
         "SELECT model,input_per_million,output_per_million,currency,updated_at FROM model_prices ORDER BY model"),
@@ -55,6 +118,8 @@ export function settingsRoutes(db: Db, config: Config) {
         "SELECT MIN(at) first_at, MAX(at) last_at, COUNT(*) calls FROM ai_usage"),
       rows<{ key: string; token: string; config: string; active: number }>(db,
         "SELECT key,token,config,active FROM extensions WHERE key IN ('telegram','discord')"),
+      rows<{ id: number; email: string; role: string; department: string; floor: string; active: number }>(db,
+        "SELECT id,email,role,department,floor,active FROM users ORDER BY email"),
     ]);
     const telegram = messagingExts.find((e) => e.key === "telegram");
     const discord = messagingExts.find((e) => e.key === "discord");
@@ -94,6 +159,7 @@ export function settingsRoutes(db: Db, config: Config) {
         output: number(p.output_per_million), currency: p.currency, updatedAt: p.updated_at })),
       channels: channels.map((c) => ({ id: c.id, key: c.key, label: c.label, endpoint: c.endpoint,
         tokenHint: tokenHint(c.token), tokenSet: Boolean(c.token), active: Boolean(c.active), createdAt: c.created_at })),
+      users: users.map((u) => ({ id: u.id, email: u.email, role: u.role, department: u.department, floor: u.floor, active: Boolean(u.active) })),
       integrations: {
         whatsapp: { configured: Boolean(config.WHATSAPP_TOKEN && config.WHATSAPP_PHONE_NUMBER_ID),
           verifyTokenSet: Boolean(config.WHATSAPP_VERIFY_TOKEN), appSecretSet: Boolean(config.WHATSAPP_APP_SECRET),
