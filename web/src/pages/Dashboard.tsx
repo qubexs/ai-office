@@ -216,13 +216,22 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
       </section>
 
       <section className="card">
-        <div className="card-head"><h3>Work in progress</h3><span className="muted">{data.actions.length} item{data.actions.length === 1 ? "" : "s"}</span></div>
-        {data.actions.length ? <ul className="activity live-activity">{data.actions.map((a) => (
-          <li key={a.id}>
-            <div><strong>{kindName(a.kind)}</strong><small>Case {a.case_id}, {a.agent} agent</small></div>
-            <Pill tone={TONE[a.status]}>{a.status === "running" && <i className="inline-pulse" />}{sentence(a.status)}</Pill>
-          </li>))}</ul>
-          : <Empty title="Nothing in progress" />}
+        <div className="card-head">
+          <h3>Work in progress</h3>
+          <span className="muted">{data.actions.length} item{data.actions.length === 1 ? "" : "s"}</span>
+        </div>
+        {data.actions.length ? (
+          <div className="table-container" style={{ maxHeight: "360px", overflowY: "auto" }}>
+            <ul className="activity live-activity" style={{ margin: 0 }}>
+              {data.actions.map((a) => (
+                <li key={a.id}>
+                  <div><strong>{kindName(a.kind)}</strong><small>Case {a.case_id}, {a.agent} agent</small></div>
+                  <Pill tone={TONE[a.status]}>{a.status === "running" && <i className="inline-pulse" />}{sentence(a.status)}</Pill>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : <Empty title="Nothing in progress" />}
       </section>
     </div>
 
