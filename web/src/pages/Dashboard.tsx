@@ -16,6 +16,15 @@ function Bar({ value, total, tone = "ok" }: { value: number; total: number; tone
 export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; report: Report; onNavigate: (page: Page) => void }) {
   const [data] = useData<DashboardData>("/dashboard", report);
   const [moneyOpen, setMoneyOpen] = useState(false);
+
+  // Pagination for Agents working card
+  const [agentPageSize, setAgentPageSize] = useState(10);
+  const [agentPage, setAgentPage] = useState(1);
+
+  // Pagination for Work in progress card
+  const [actionPageSize, setActionPageSize] = useState(10);
+  const [actionPage, setActionPage] = useState(1);
+
   if (!data) return <p>Loading dashboard…</p>;
   const total = data.summary.queued + data.summary.running + data.summary.done + data.summary.failed;
   const completion = total ? Math.round((data.summary.done / total) * 100) : 0;
@@ -24,6 +33,18 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
   const levelName = (code: string) => code === "*" ? "All locations" : levels?.find((l) => l.code === code)?.name ?? code;
   const money = data.money;
   const running = data.actions.filter((a) => a.status === "running").length;
+
+  const agentList = data.agentProgress ?? [];
+  const agentTotalPages = Math.max(1, Math.ceil(agentList.length / agentPageSize));
+  const safeAgentPage = Math.min(agentPage, agentTotalPages);
+  const agentStartIndex = (safeAgentPage - 1) * agentPageSize;
+  const pagedAgents = agentList.slice(agentStartIndex, agentStartIndex + agentPageSize);
+
+  const actionList = data.actions ?? [];
+  const actionTotalPages = Math.max(1, Math.ceil(actionList.length / actionPageSize));
+  const safeActionPage = Math.min(actionPage, actionTotalPages);
+  const actionStartIndex = (safeActionPage - 1) * actionPageSize;
+  const pagedActions = actionList.slice(actionStartIndex, actionStartIndex + actionPageSize);
 
   return <>
     <div className="live-strip">
@@ -197,40 +218,87 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
 
     <div className="columns">
       <section className="card">
-        <div className="card-head"><h3>Agents working now</h3><span className="live-badge"><i className="live-dot" /> live</span></div>
-        {data.agentProgress.length ? <ul className="agent-live">{data.agentProgress.map((a) => (
-          <li key={a.agent}>
-            <div className="agent-name">
-              <span className={`pulse-dot ${a.running ? "on" : a.pending ? "wait" : ""}`} />
-              <div><strong>{a.title ?? sentence(a.agent)}</strong><small>{a.department ? sentence(a.department) : "—"} · {a.total} action{a.total === 1 ? "" : "s"}</small></div>
-            </div>
-            <div className="agent-metrics">
-              {!!a.running && <Pill tone="info">{a.running} running</Pill>}
-              {!!a.pending && <Pill tone="warn">{a.pending} waiting</Pill>}
-              {!!a.problems && <Pill tone="bad">{a.problems} problem{a.problems === 1 ? "" : "s"}</Pill>}
-              <Bar value={a.done} total={a.total || 1} />
-              <small>{a.done}/{a.total} done</small>
-            </div>
-          </li>
-        ))}</ul> : <Empty title="No agent activity yet" />}
+        <div className="card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+          <div>
+            <h3>Agents working now</h3>
+            <span className="live-badge"><i className="live-dot" /> live</span>
+          </div>
+          <select value={agentPageSize} onChange={(e) => { setAgentPageSize(Number(e.target.value)); setAgentPage(1); }} style={{ width: "auto" }}>
+            <option value={10}>10 per page</option>
+            <option value={25}>25 per page</option>
+            <option value={50}>50 per page</option>
+          </select>
+        </div>
+        {pagedAgents.length ? (
+          <>
+            <ul className="agent-live">
+              {pagedAgents.map((a) => (
+                <li key={a.agent}>
+                  <div className="agent-name">
+                    <span className={`pulse-dot ${a.running ? "on" : a.pending ? "wait" : ""}`} />
+                    <div><strong>{a.title ?? sentence(a.agent)}</strong><small>{a.department ? sentence(a.department) : "—"} · {a.total} action{a.total === 1 ? "" : "s"}</small></div>
+                  </div>
+                  <div className="agent-metrics">
+                    {!!a.running && <Pill tone="info">{a.running} running</Pill>}
+                    {!!a.pending && <Pill tone="warn">{a.pending} waiting</Pill>}
+                    {!!a.problems && <Pill tone="bad">{a.problems} problem{a.problems === 1 ? "" : "s"}</Pill>}
+                    <Bar value={a.done} total={a.total || 1} />
+                    <small>{a.done}/{a.total} done</small>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {agentList.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+                <span className="muted">
+                  Showing {agentStartIndex + 1}–{Math.min(agentStartIndex + agentPageSize, agentList.length)} of {agentList.length} agents
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <button type="button" disabled={safeAgentPage <= 1} onClick={() => setAgentPage(safeAgentPage - 1)}>« Previous</button>
+                  <span className="muted" style={{ padding: "0 6px" }}>Page {safeAgentPage} of {agentTotalPages}</span>
+                  <button type="button" disabled={safeAgentPage >= agentTotalPages} onClick={() => setAgentPage(safeAgentPage + 1)}>Next »</button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : <Empty title="No agent activity yet" />}
       </section>
 
       <section className="card">
-        <div className="card-head">
-          <h3>Work in progress</h3>
-          <span className="muted">{data.actions.length} item{data.actions.length === 1 ? "" : "s"}</span>
+        <div className="card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+          <div>
+            <h3>Work in progress</h3>
+            <span className="muted">{actionList.length} item{actionList.length === 1 ? "" : "s"}</span>
+          </div>
+          <select value={actionPageSize} onChange={(e) => { setActionPageSize(Number(e.target.value)); setActionPage(1); }} style={{ width: "auto" }}>
+            <option value={10}>10 per page</option>
+            <option value={25}>25 per page</option>
+            <option value={50}>50 per page</option>
+          </select>
         </div>
-        {data.actions.length ? (
-          <div className="table-container" style={{ maxHeight: "360px", overflowY: "auto" }}>
-            <ul className="activity live-activity" style={{ margin: 0 }}>
-              {data.actions.map((a) => (
+        {pagedActions.length ? (
+          <>
+            <ul className="activity live-activity">
+              {pagedActions.map((a) => (
                 <li key={a.id}>
                   <div><strong>{kindName(a.kind)}</strong><small>Case {a.case_id}, {a.agent} agent</small></div>
                   <Pill tone={TONE[a.status]}>{a.status === "running" && <i className="inline-pulse" />}{sentence(a.status)}</Pill>
                 </li>
               ))}
             </ul>
-          </div>
+            {actionList.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+                <span className="muted">
+                  Showing {actionStartIndex + 1}–{Math.min(actionStartIndex + actionPageSize, actionList.length)} of {actionList.length} items
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <button type="button" disabled={safeActionPage <= 1} onClick={() => setActionPage(safeActionPage - 1)}>« Previous</button>
+                  <span className="muted" style={{ padding: "0 6px" }}>Page {safeActionPage} of {actionTotalPages}</span>
+                  <button type="button" disabled={safeActionPage >= actionTotalPages} onClick={() => setActionPage(safeActionPage + 1)}>Next »</button>
+                </div>
+              </div>
+            )}
+          </>
         ) : <Empty title="Nothing in progress" />}
       </section>
     </div>
