@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { MoneyFlow } from "../api";
 import type { Report } from "../App";
 import { Empty, Pill, sentence, when } from "../ui";
@@ -30,10 +31,20 @@ export function MoneyTrend({ data }: { data: MoneyFlow }) {
 
 export function Accounting({ report }: { report: Report }) {
   const [data] = useData<MoneyFlow>("/accounting", report);
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+
   if (!data) return <p>Loading accounting…</p>;
   const totalIn = data.inflow + data.pendingIn;
   const totalOut = data.outflow + data.pendingOut;
   const scale = Math.max(1, totalIn, totalOut);
+
+  const movements = data.movements ?? [];
+  const totalPages = Math.max(1, Math.ceil(movements.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const pagedMovements = movements.slice(startIndex, startIndex + pageSize);
+
   return (
     <>
       <div className="kpi-grid">
@@ -71,25 +82,45 @@ export function Accounting({ report }: { report: Report }) {
         </section>
       </div>
 
-      <section className="card table">
-        <div className="report-head"><h3>Recent money movements</h3></div>
-        {data.movements.length ? (
-          <table>
-            <thead><tr><th>Direction</th><th>Reference</th><th>Counterparty</th><th>Type</th><th>Status</th><th>Time</th><th className="end">Amount</th></tr></thead>
-            <tbody>
-              {data.movements.map((m) => (
-                <tr key={m.id}>
-                  <td><Pill tone={m.direction === "in" ? "ok" : "warn"}>{m.direction === "in" ? "IN" : "OUT"}</Pill></td>
-                  <td><strong>{m.reference}</strong><small>Case {m.case_id} · {m.agent}</small></td>
-                  <td>{m.counterparty}</td>
-                  <td>{sentence(m.kind)}</td>
-                  <td><Pill tone={TONE[m.status]}>{sentence(m.status)}</Pill></td>
-                  <td>{when(m.at)}</td>
-                  <td className={`end ${m.direction === "in" ? "amount-in" : "amount-out"}`}>{m.direction === "in" ? "+" : "−"}{usd(m.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="card table" style={{ padding: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <h3>Recent money movements</h3>
+          <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ width: "auto" }}>
+            <option value={10}>10 per page</option>
+            <option value={25}>25 per page</option>
+            <option value={50}>50 per page</option>
+          </select>
+        </div>
+
+        {pagedMovements.length ? (
+          <>
+            <table>
+              <thead><tr><th>Direction</th><th>Reference</th><th>Counterparty</th><th>Type</th><th>Status</th><th>Time</th><th className="end">Amount</th></tr></thead>
+              <tbody>
+                {pagedMovements.map((m) => (
+                  <tr key={m.id}>
+                    <td><Pill tone={m.direction === "in" ? "ok" : "warn"}>{m.direction === "in" ? "IN" : "OUT"}</Pill></td>
+                    <td><strong>{m.reference}</strong><small>Case {m.case_id} · {m.agent}</small></td>
+                    <td>{m.counterparty}</td>
+                    <td>{sentence(m.kind)}</td>
+                    <td><Pill tone={TONE[m.status]}>{sentence(m.status)}</Pill></td>
+                    <td>{when(m.at)}</td>
+                    <td className={`end ${m.direction === "in" ? "amount-in" : "amount-out"}`}>{m.direction === "in" ? "+" : "−"}{usd(m.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+              <span className="muted">
+                Showing {startIndex + 1}–{Math.min(startIndex + pageSize, movements.length)} of {movements.length} movements
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>« Previous</button>
+                <span className="muted" style={{ padding: "0 6px" }}>Page {safePage} of {totalPages}</span>
+                <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Next »</button>
+              </div>
+            </div>
+          </>
         ) : <Empty title="No money movements yet">Approve an invoice entry or payment to see it here.</Empty>}
       </section>
     </>
