@@ -860,24 +860,13 @@ export function Settings({ report }: { report: Report }) {
             )}
           </section>
 
-          <WhatsAppQRLogin report={report} />
-          <TelegramQRLogin report={report} />
-          <DiscordQRLogin report={report} />
+          <div className="columns settings-columns" style={{ marginTop: 16 }}>
+            <WhatsAppQRLogin report={report} />
+            <TelegramQRLogin report={report} />
+          </div>
 
           <div className="columns settings-columns" style={{ marginTop: 16 }}>
-            <section className="card">
-              <div className="card-head"><h3>Built-in messaging connectors</h3></div>
-              <div className="status-line"><span>WhatsApp Cloud API</span><strong>{integrations.whatsapp.configured ? "connected" : "recorded only"}</strong>
-                <small>{integrations.whatsapp.phoneNumberId ?? "no phone number id"} · {integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
-              <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "recorded only"}</strong>
-                <small>{integrations.telegram.botTokenSet ? "bot token set" : "set TELEGRAM_BOT_TOKEN or use QR login"}</small></div>
-              <div className="status-line"><span>Discord bot</span><strong>{integrations.discord.configured ? "connected" : "recorded only"}</strong>
-                <small>{integrations.discord.botTokenSet ? "bot token set" : "set DISCORD_BOT_TOKEN or use QR login"}</small></div>
-              <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "recorded only"}</strong>
-                <small>{integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
-              <p className="hint">Tokens in <code>.env</code> are never shown here. Without credentials the action is recorded and waits for a person, so nothing is sent by accident.</p>
-            </section>
-
+            <DiscordQRLogin report={report} />
             <section className="card">
               <div className="card-head"><h3>Mail &amp; webhook gateway</h3></div>
               <div className="status-line"><span>Mail provider</span><strong>{sentence(integrations.mail.provider)}</strong>
