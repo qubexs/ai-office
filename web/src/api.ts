@@ -190,6 +190,7 @@ export interface AIProvider {
 export interface ModelPrice {
   model: string; input: number; output: number; currency: string; updatedAt?: string;
 }
+export interface BrandingData { officeName: string; officeIcon: string }
 export interface SettingsData {
   app: { environment: string; origin: string; database: string };
   ai: {

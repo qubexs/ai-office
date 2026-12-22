@@ -42,6 +42,27 @@ export function settingsRoutes(db: Db, config: Config) {
   const admin = (res: Response) => { if (me(res).role !== "admin") throw new Problem("admins only", 403); return me(res); };
 
   // Any signed-in person may see which channels exist, so they can pick one for a task. Secrets stay hidden.
+  router.get("/branding", async (_req, res) => {
+    const values = await rows<{ name: string; value: string }>(db,
+      "SELECT name,value FROM settings WHERE name IN ('office_name','office_icon')");
+    const map = new Map(values.map((v) => [v.name, v.value]));
+    res.json({ officeName: map.get("office_name") ?? "", officeIcon: map.get("office_icon") ?? "" });
+  });
+
+  router.post("/branding", async (req, res) => {
+    const user = admin(res);
+    const body = z.object({
+      officeName: z.string().trim().max(80).default(""),
+      officeIcon: z.union([z.url(), z.literal("")]).default(""),
+    }).parse(req.body);
+    await exec(db, `INSERT INTO settings(name,value) VALUES('office_name',?)
+      ON CONFLICT(name) DO UPDATE SET value=excluded.value`, [body.officeName]);
+    await exec(db, `INSERT INTO settings(name,value) VALUES('office_icon',?)
+      ON CONFLICT(name) DO UPDATE SET value=excluded.value`, [body.officeIcon]);
+    await audit(db, null, user.email, "office_branding_changed", body);
+    res.json(body);
+  });
+
   router.get("/social-channels", async (_req, res) => {
     res.json(await rows(db, "SELECT id,key,label,active,(token<>'') tokenSet FROM social_channels ORDER BY label, key"));
   });

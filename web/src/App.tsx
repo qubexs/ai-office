@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type AuthProviders, type DashboardData, type Level, type Me } from "./api";
+import { api, type AuthProviders, type BrandingData, type DashboardData, type Level, type Me } from "./api";
 import { Accounting } from "./pages/Accounting";
 import { Actions } from "./pages/Actions";
 import { Agents } from "./pages/Agents";
@@ -50,8 +50,17 @@ const Icon = ({ page }: { page: Page }) => (
   </svg>
 );
 
+function Brand({ branding }: { branding?: BrandingData }) {
+  return <div className="brand">
+    {branding?.officeIcon ? <img className="brand-icon" src={branding.officeIcon} alt="" /> : <span className="logo" aria-hidden="true"><i /><i /><i /></span>}
+    <span>{branding?.officeName || "AI Office"}</span>
+  </div>;
+}
+
 export function App() {
+  const [branding, setBranding] = useState<BrandingData>();
   const [me, setMe] = useState<Me | null>();
+  useEffect(() => { api<BrandingData>("/branding").then(setBranding).catch(() => undefined); }, []);
   const load = useCallback(() => api<Me>("/me").then((user) => {
     setMe(user);
     const url = new URL(location.href);
@@ -81,6 +90,8 @@ function useHash() {
 }
 
 function Office({ me, reload }: { me: Me; reload: () => void }) {
+  const [branding, setBranding] = useState<BrandingData>();
+  useEffect(() => { api<BrandingData>("/branding").then(setBranding).catch(() => undefined); }, []);
   const [first, levelCode, projectId] = useHash();
   const page: Page = first && first in PAGES ? (first as Page) : "building";
   const [error, setError] = useState("");
@@ -110,7 +121,7 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><span className="logo" aria-hidden="true"><i /><i /><i /></span>AI Office</div>
+        <Brand branding={branding} />
         <nav aria-label="Main">
           {MENU.map((group) => {
             const visible = group.pages.filter((p) => pages.includes(p));
@@ -174,6 +185,8 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
 }
 
 function Login({ onDone }: { onDone: () => void }) {
+  const [branding, setBranding] = useState<BrandingData>();
+  useEffect(() => { api<BrandingData>("/branding").then(setBranding).catch(() => undefined); }, []);
   const [error, setError] = useState(() => new URLSearchParams(location.search).get("authError") ?? "");
   const [tab, setTab] = useState<"password" | "qr">("password");
   const [providers, setProviders] = useState<AuthProviders>();
@@ -193,7 +206,7 @@ function Login({ onDone }: { onDone: () => void }) {
   }
 
   return <div className="card login auth-card">
-    <div className="brand"><span className="logo" aria-hidden="true"><i /><i /><i /></span>AI Office</div>
+    <Brand branding={branding} />
     <div className="auth-tabs" role="tablist">
       <button type="button" role="tab" aria-selected={tab === "password"} className={tab === "password" ? "on" : ""} onClick={() => setTab("password")}>Password</button>
       <button type="button" role="tab" aria-selected={tab === "qr"} className={tab === "qr" ? "on" : ""} onClick={() => setTab("qr")}>QR code</button>
@@ -286,6 +299,8 @@ function QrLogin({ onDone, report }: { onDone: () => void; report: (error: unkno
 }
 
 function QrApprove({ me, ticket }: { me: Me; ticket: string }) {
+  const [branding, setBranding] = useState<BrandingData>();
+  useEffect(() => { api<BrandingData>("/branding").then(setBranding).catch(() => undefined); }, []);
   const [state, setState] = useState<"ready" | "busy" | "done" | "error">("ready");
   const [error, setError] = useState("");
 
@@ -303,7 +318,7 @@ function QrApprove({ me, ticket }: { me: Me; ticket: string }) {
   }
 
   return <div className="card login qr-approve">
-    <div className="brand"><span className="logo" aria-hidden="true"><i /><i /><i /></span>AI Office</div>
+    <Brand branding={branding} />
     {state === "done" ? (
       <>
         <h2>Sign-in approved</h2>

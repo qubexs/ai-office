@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { api, type AdminChannel, type AIProvider, type ExtensionContentResponse, type ExtensionModule, type ModelPrice, type OfficeUser, type SettingsData } from "../api";
+import { api, type AdminChannel, type AIProvider, type BrandingData, type ExtensionContentResponse, type ExtensionModule, type ModelPrice, type OfficeUser, type SettingsData } from "../api";
 import type { Report } from "../App";
 import { AI_PROVIDER_PRESETS, type AIProviderPreset } from "../aiProviderPresets";
 import { EXTENSION_PRESETS, type ExtensionPreset } from "../extensionPresets";
@@ -512,6 +512,7 @@ export function Settings({ report }: { report: Report }) {
     history.replaceState(null, "", `#${base}/${next}`);
   };
   const [data, reload] = useData<SettingsData>("/settings", report);
+  const [branding, reloadBranding] = useData<BrandingData>("/branding", report);
   const [dialog, setDialog] = useState<{ channel?: AdminChannel; preset?: (typeof PRESETS)[number] }>();
   const [userDialog, setUserDialog] = useState<{ user?: OfficeUser }>();
   const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
@@ -985,6 +986,22 @@ export function Settings({ report }: { report: Report }) {
       )}
 
       {tab === "general" && (
+        <>
+        <section className="card" style={{ marginBottom: 16 }}>
+          <div className="card-head"><h3>Office branding</h3><Pill tone="info">Customizable</Pill></div>
+          <p className="hint">Set the name and icon shown in the left navigation and sign-in screen. Use a public image URL for the icon.</p>
+          <form className="branding-form" onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const f = new FormData(form);
+            api("/branding", { officeName: f.get("officeName"), officeIcon: f.get("officeIcon") })
+              .then(() => { void reloadBranding(); }, report);
+          }}>
+            <label>Office name<input name="officeName" defaultValue={branding?.officeName ?? ""} maxLength={80} placeholder="AI Office" /></label>
+            <label>Custom icon URL<input name="officeIcon" type="url" defaultValue={branding?.officeIcon ?? ""} placeholder="https://example.com/office-icon.png" /></label>
+            <button className="primary" type="submit">Save branding</button>
+          </form>
+        </section>
         <div className="columns settings-columns">
           <section className="card">
             <div className="card-head"><h3>Office</h3><Pill tone="info">{data.app.environment}</Pill></div>
@@ -1011,6 +1028,7 @@ export function Settings({ report }: { report: Report }) {
             <p className="hint">SSO auto-create is <strong>{signIn.autoCreate ? "on" : "off"}</strong>. Allowed email domains: {signIn.allowedDomains.length ? signIn.allowedDomains.join(", ") : "all"}.</p>
           </section>
         </div>
+        </>
       )}
 
       {tab === "advanced" && (
