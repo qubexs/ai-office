@@ -9,6 +9,7 @@ import { DiscordQRLogin } from "./DiscordQR";
 import { ThreadsQRLogin } from "./ThreadsQR";
 import { XQRLogin } from "./XQR";
 import { LinkedInQRLogin } from "./LinkedInQR";
+import { ExtensionConnect } from "./ExtensionConnect";
 import { useData, useList } from "../useList";
 import { TONE } from "./Dashboard";
 
@@ -410,17 +411,17 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           <section className="card">
             <div className="card-head">
               <h3>Telegram media relationship</h3>
-              <Pill tone="info">Bot API</Pill>
+              <Pill tone="info">Web QR first · Bot API fallback</Pill>
             </div>
-            <p className="hint">Monitor Telegram channels and groups, build media contacts and send approved updates through your bot.</p>
+            <p className="hint">Link your Telegram account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the bot API fallback still works.</p>
             <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>Telegram Bot Token</span>
-              <strong>Configured via Telegram extension or <code>TELEGRAM_BOT_TOKEN</code></strong>
+              <span>Telegram session</span>
+              <strong>Web QR session or <code>TELEGRAM_BOT_TOKEN</code> fallback</strong>
               <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
             </div>
             <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
           </section>
-          <TelegramQRLogin report={report} />
+          <ExtensionConnect extKey="telegram" label="Telegram" report={report} fallback={<TelegramQRLogin report={report} />} />
         </>
       )}
 
@@ -429,17 +430,17 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           <section className="card">
             <div className="card-head">
               <h3>Discord media relationship</h3>
-              <Pill tone="info">Discord Bot API</Pill>
+              <Pill tone="info">Web QR first · Bot API fallback</Pill>
             </div>
-            <p className="hint">Monitor Discord servers and channels, build media contacts and send approved updates through your Discord bot.</p>
+            <p className="hint">Link your Discord account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the Discord bot API fallback still works.</p>
             <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>Discord Bot Token</span>
-              <strong>Configured via Discord extension QR login or <code>DISCORD_BOT_TOKEN</code></strong>
+              <span>Discord session</span>
+              <strong>Web QR session or <code>DISCORD_BOT_TOKEN</code> fallback</strong>
               <small>Allows <code>send_discord</code> tasks with numeric channel IDs</small>
             </div>
             <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Discord message</strong> assigned to your hired Discord media agent.</p>
           </section>
-          <DiscordQRLogin report={report} />
+          <ExtensionConnect extKey="discord" label="Discord" report={report} fallback={<DiscordQRLogin report={report} />} />
         </>
       )}
 
@@ -448,17 +449,17 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           <section className="card">
             <div className="card-head">
               <h3>Threads media relationship</h3>
-              <Pill tone="info">Threads API</Pill>
+              <Pill tone="info">Web QR first · Threads API fallback</Pill>
             </div>
-            <p className="hint">Engage media accounts on Threads, draft media posts and publish approved updates automatically.</p>
+            <p className="hint">Link your Threads account with the web-app QR session in the background extension service. If web QR is unavailable, the Threads API fallback still works.</p>
             <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>Threads User ID & Access Token</span>
-              <strong>Configured via QR login or token</strong>
+              <span>Threads session</span>
+              <strong>Web QR session or Threads user ID &amp; access token fallback</strong>
               <small>Allows <code>post_threads</code> actions to publish text threads up to 500 characters</small>
             </div>
             <p className="hint">To publish, assign a task with type <strong>Post to Threads</strong> to your Threads media relationship agent and approve the generated draft.</p>
           </section>
-          <ThreadsQRLogin report={report} />
+          <ExtensionConnect extKey="threads" label="Threads" report={report} fallback={<ThreadsQRLogin report={report} />} />
         </>
       )}
 
@@ -467,16 +468,16 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           <section className="card">
             <div className="card-head">
               <h3>X / Twitter media relationship</h3>
-              <Pill tone="info">X API v2</Pill>
+              <Pill tone="info">Web QR first · X API fallback</Pill>
             </div>
-            <p className="hint">Post tweets up to 280 characters via X API v2 or OAuth2 QR login.</p>
+            <p className="hint">Link your X account with the web-app QR session in the background extension service. If web QR is unavailable, X API v2 / OAuth fallback still works.</p>
             <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>X Bearer Token & Client ID</span>
-              <strong>Configured via QR login or bearer token</strong>
+              <span>X session</span>
+              <strong>Web QR session or bearer token / OAuth client fallback</strong>
               <small>Allows <code>post_x</code> actions to publish tweets</small>
             </div>
           </section>
-          <XQRLogin report={report} />
+          <ExtensionConnect extKey="x" label="X / Twitter" report={report} fallback={<XQRLogin report={report} />} />
         </>
       )}
 
@@ -485,16 +486,16 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           <section className="card">
             <div className="card-head">
               <h3>LinkedIn professional updates</h3>
-              <Pill tone="info">LinkedIn API</Pill>
+              <Pill tone="info">Web QR first · LinkedIn API fallback</Pill>
             </div>
-            <p className="hint">Publish professional updates and articles to LinkedIn via OAuth or token.</p>
+            <p className="hint">Link your LinkedIn account with the web-app QR session in the background extension service. If web QR is unavailable, OAuth / access token fallback still works.</p>
             <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>LinkedIn Access Token & Client ID</span>
-              <strong>Configured via QR login or access token</strong>
+              <span>LinkedIn session</span>
+              <strong>Web QR session or access token / OAuth client fallback</strong>
               <small>Allows <code>post_linkedin</code> actions to publish updates</small>
             </div>
           </section>
-          <LinkedInQRLogin report={report} />
+          <ExtensionConnect extKey="linkedin" label="LinkedIn" report={report} fallback={<LinkedInQRLogin report={report} />} />
         </>
       )}
 
@@ -520,7 +521,15 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         </section>
       )}
 
-      {!activeChannel && activePreset && me.role === "admin" && (
+      {!activeChannel && activePreset && me.role === "admin" && ["facebook", "instagram", "tiktok"].includes(activePreset.key) && (
+        <ExtensionConnect
+          extKey={activePreset.key}
+          label={activePreset.label}
+          report={report}
+          fallback={<MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />}
+        />
+      )}
+      {!activeChannel && activePreset && me.role === "admin" && !["facebook", "instagram", "tiktok"].includes(activePreset.key) && (
         <MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />
       )}
       {!activeChannel && activePreset && me.role !== "admin" && (

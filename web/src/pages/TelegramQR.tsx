@@ -110,11 +110,11 @@ export function TelegramQRLogin({ report }: { report: Report }) {
   return (
     <section className="card" style={{ marginTop: 16 }}>
       <div className="card-head">
-        <h3>Telegram QR login <small className="muted" style={{ fontWeight: 400 }}>· built-in extension</small></h3>
+        <h3>Telegram bot API fallback <small className="muted" style={{ fontWeight: 400 }}>· optional</small></h3>
         <Pill tone={tone}>{STATUS_LABEL[status] ?? status}</Pill>
       </div>
       <p className="hint">
-        Link Telegram by scanning a QR code. Paste your <code>@BotFather</code> bot token once, generate a QR code,
+        Fallback when web-app QR login is not available: link a Telegram bot. Paste your <code>@BotFather</code> bot token once, generate a QR code,
         then scan it with Telegram and press <strong>Start</strong> — no webhook or restart needed.
       </p>
 

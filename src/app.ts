@@ -26,6 +26,8 @@ import { createDiscordExtensionRouter } from "./discordExtension.js";
 import { createThreadsExtensionRouter } from "./threadsExtension.js";
 import { createXExtensionRouter } from "./xExtension.js";
 import { createLinkedInExtensionRouter } from "./linkedinExtension.js";
+import { createWebExtensionRouter } from "./webExtension.js";
+import { proxyToExtensionService } from "./extensionServiceClient.js";
 
 const COOKIE = SESSION_COOKIE;
 const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
@@ -559,12 +561,26 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", extensionRoutes(db, config));
   app.use("/api", aiProviderRoutes(db, config));
   app.use("/api", skillCollectionRoutes(db, config));
-  app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter(db, config));
-  app.use("/api/telegram-ext", createTelegramExtensionRouter(db, config));
-  app.use("/api/discord-ext", createDiscordExtensionRouter(db, config));
-  app.use("/api/threads-ext", createThreadsExtensionRouter(db, config));
-  app.use("/api/x-ext", createXExtensionRouter(db, config));
-  app.use("/api/linkedin-ext", createLinkedInExtensionRouter(db, config));
+  if (config.NODE_ENV === "test") {
+    // Unit tests mount the routers in-process; the real server proxies to the
+    // dedicated background extension service (src/extensionService.ts).
+    app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter(db, config));
+    app.use("/api/telegram-ext", createTelegramExtensionRouter(db, config));
+    app.use("/api/discord-ext", createDiscordExtensionRouter(db, config));
+    app.use("/api/threads-ext", createThreadsExtensionRouter(db, config));
+    app.use("/api/x-ext", createXExtensionRouter(db, config));
+    app.use("/api/linkedin-ext", createLinkedInExtensionRouter(db, config));
+    app.use("/api/web-ext", createWebExtensionRouter(db, config));
+  } else {
+    for (const prefix of [
+      "/api/whatsapp-ext", "/api/telegram-ext", "/api/discord-ext",
+      "/api/threads-ext", "/api/x-ext", "/api/linkedin-ext", "/api/web-ext",
+    ]) {
+      app.use(prefix, (req, res) => {
+        void proxyToExtensionService(req, res, config);
+      });
+    }
+  }
 
   app.post("/api/stop", async (req, res) => {
     const user = admin(res);

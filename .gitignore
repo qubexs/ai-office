@@ -10,3 +10,6 @@ coverage/
 # WhatsApp Web linked-device session created by whatsapp-web.js
 .wwebjs_auth/
 .wwebjs_cache/
+# Generic web-app QR browser profiles created by the extension service
+.extension-sessions/
+.extension-service.log

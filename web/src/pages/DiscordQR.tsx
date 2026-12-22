@@ -140,11 +140,11 @@ export function DiscordQRLogin({ report }: { report: Report }) {
   return (
     <section className="card" style={{ marginTop: 16 }}>
       <div className="card-head">
-        <h3>Discord QR login <small className="muted" style={{ fontWeight: 400 }}>· built-in extension</small></h3>
+        <h3>Discord bot API fallback <small className="muted" style={{ fontWeight: 400 }}>· optional</small></h3>
         <Pill tone={tone}>{STATUS_LABEL[status] ?? status}</Pill>
       </div>
       <p className="hint">
-        Link Discord by scanning a QR code. Create a bot in the Discord Developer Portal, paste its token once,
+        Fallback when web-app QR login is not available: link a Discord bot. Create a bot in the Discord Developer Portal, paste its token once,
         then scan the QR or open the authorization link, choose your server and authorize the bot — your channel is linked automatically.
       </p>
 

@@ -98,8 +98,9 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
         <Pill tone={tone}>{STATUS_LABEL[status] ?? status}</Pill>
       </div>
       <p className="hint">
-        Link your own WhatsApp account by scanning a QR code. It runs in the background on this Node server via{" "}
-        <code>whatsapp-web.js</code> and keeps the session after a restart — no Meta Cloud API tokens needed.
+        Link your own WhatsApp account by scanning a QR code. The linked-device session runs in the dedicated
+        background Node extension service via <code>whatsapp-web.js</code> and keeps the session after a restart —
+        no Meta Cloud API tokens needed.
       </p>
       {!enabled && (
         <p className="error" style={{ marginTop: 10 }}>

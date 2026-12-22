@@ -8,6 +8,10 @@ import { Modal, Pill, sentence, when } from "../ui";
 import { WhatsAppQRLogin } from "./WhatsAppQR";
 import { TelegramQRLogin } from "./TelegramQR";
 import { DiscordQRLogin } from "./DiscordQR";
+import { ThreadsQRLogin } from "./ThreadsQR";
+import { XQRLogin } from "./XQR";
+import { LinkedInQRLogin } from "./LinkedInQR";
+import { ExtensionConnect } from "./ExtensionConnect";
 import { useData, useList } from "../useList";
 
 type SettingsTab = "ai" | "social" | "integrations" | "general" | "advanced";
@@ -833,8 +837,9 @@ export function Settings({ report }: { report: Report }) {
                       {extTested[m.id] && <small className={extTested[m.id].ok ? "ok-text" : "error"}>{extTested[m.id].text}</small>}
                     </div>
                     <div className="ext-manage-actions row">
-                      {["whatsapp", "telegram", "discord"].includes(m.key) && (
-                        <button onClick={() => setQrExtension(m)}>{m.key === "whatsapp" ? "QR login" : "Connect"}</button>
+                      {(m.category === "social" || m.category === "messaging" ||
+                        ["whatsapp", "telegram", "discord", "threads", "x", "linkedin", "facebook", "instagram", "tiktok", "slack", "teams"].includes(m.key)) && (
+                        <button onClick={() => setQrExtension(m)}>QR login</button>
                       )}
                       <button onClick={() => setExtView(m)}>View</button>
                       <button onClick={() => void testExtension(m)}>Test</button>
@@ -854,13 +859,34 @@ export function Settings({ report }: { report: Report }) {
                   <button type="button" onClick={() => setQrExtension(null)}>Close {qrExtension.label} connection</button>
                 </div>
                 {qrExtension.key === "whatsapp" && <WhatsAppQRLogin report={report} />}
-                {qrExtension.key === "telegram" && <TelegramQRLogin report={report} />}
-                {qrExtension.key === "discord" && <DiscordQRLogin report={report} />}
+                {qrExtension.key === "telegram" && (
+                  <ExtensionConnect extKey="telegram" label="Telegram" report={report} fallback={<TelegramQRLogin report={report} />} />
+                )}
+                {qrExtension.key === "discord" && (
+                  <ExtensionConnect extKey="discord" label="Discord" report={report} fallback={<DiscordQRLogin report={report} />} />
+                )}
+                {qrExtension.key === "threads" && (
+                  <ExtensionConnect extKey="threads" label="Threads" report={report} fallback={<ThreadsQRLogin report={report} />} />
+                )}
+                {qrExtension.key === "x" && (
+                  <ExtensionConnect extKey="x" label="X / Twitter" report={report} fallback={<XQRLogin report={report} />} />
+                )}
+                {qrExtension.key === "linkedin" && (
+                  <ExtensionConnect extKey="linkedin" label="LinkedIn" report={report} fallback={<LinkedInQRLogin report={report} />} />
+                )}
+                {!["whatsapp", "telegram", "discord", "threads", "x", "linkedin"].includes(qrExtension.key) && (
+                  <ExtensionConnect extKey={qrExtension.key} label={qrExtension.label} report={report} />
+                )}
               </div>
             ) : (
               <section className="card">
-                <div className="card-head"><h3>Device / bot connections</h3></div>
-                <p className="hint">Use the <strong>QR login</strong> / <strong>Connect</strong> button on the WhatsApp, Telegram or Discord extension row above to link a device or bot. Toggling an extension off stops its integration across the app.</p>
+                <div className="card-head"><h3>Device / web-app connections</h3></div>
+                <p className="hint">
+                  Social and messaging extensions use a dedicated background Node service (<code>extensionService</code>).
+                  Use the <strong>QR login</strong> button on an extension row above to link the real web app with a QR code;
+                  bot tokens, OAuth apps and webhooks remain available as the API fallback when web QR is not possible.
+                  Toggling an extension off stops its integration across the app.
+                </p>
               </section>
             )}
             <section className="card">

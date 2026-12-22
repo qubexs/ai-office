@@ -53,6 +53,10 @@ const schema = z.object({
   WORKER_NAME: z.string().optional(),
   WORKER_DEPARTMENT: z.string().default("*"),
   WORKER_FLOOR: z.string().default("*"),
+  // Dedicated background Node service for social / messaging extension sessions.
+  EXTENSION_SERVICE_PORT: z.coerce.number().int().min(1).max(65535).default(3100),
+  EXTENSION_SERVICE_URL: z.string().optional(),
+  EXTENSION_SERVICE_AUTOSTART: z.enum(["yes", "no"]).default("yes"),
 });
 
 export type Config = z.infer<typeof schema>;

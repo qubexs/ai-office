@@ -47,6 +47,24 @@ A worker node must be running for cases and approved actions to execute.
 For development run `npm run dev:server`, `npm run dev:worker` and `npm run dev:web` with
 `APP_ORIGIN=http://localhost:5173`.
 
+### Background extension service
+
+Social and messaging extensions (WhatsApp, Telegram, Discord, Threads, X, LinkedIn, Facebook,
+Instagram, TikTok) are served by a dedicated background Node process (`src/extensionService.ts`).
+It prefers linking the real web app by QR code with a persistent headless Chromium profile per
+extension under `.extension-sessions/<key>`, and exposes the API / bot-token / OAuth setup as the
+fallback where web QR login is not possible.
+
+`npm start` starts it automatically on `127.0.0.1:3100` (override with `EXTENSION_SERVICE_PORT` or
+`EXTENSION_SERVICE_URL`, disable auto-start with `EXTENSION_SERVICE_AUTOSTART=no`). The main server
+proxies `/api/whatsapp-ext`, `/api/telegram-ext`, `/api/discord-ext`, `/api/threads-ext`,
+`/api/x-ext`, `/api/linkedin-ext` and `/api/web-ext` to it. To run it separately:
+
+    npm run extensions   # terminal 3: background extension service (production build)
+    npm run dev:extensions  # development with tsx watch
+
+The service log is appended to `.extension-service.log` when auto-started.
+
 ## Run with Docker (Linux / Ubuntu server)
 
     cp .env.example .env        # set APP_ORIGIN, model settings and secrets

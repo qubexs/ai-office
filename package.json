@@ -14,8 +14,10 @@
     "user": "node --env-file-if-exists=.env dist/cli.js user",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "worker": "node --env-file-if-exists=.env dist/worker.js",
+    "extensions": "node --env-file-if-exists=.env dist/extensionService.js",
     "dev:server": "tsx watch --env-file=.env src/server.ts",
     "dev:worker": "tsx watch --env-file=.env src/worker.ts",
+    "dev:extensions": "tsx watch --env-file=.env src/extensionService.ts",
     "dev:web": "vite web"
   },
   "dependencies": {
