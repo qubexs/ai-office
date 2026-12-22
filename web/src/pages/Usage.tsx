@@ -16,6 +16,11 @@ const RANGES = [7, 30, 90, 365];
 export function Usage({ report }: { report: Report }) {
   const [days, setDays] = useState(30);
   const [data, reload] = useData<AiUsageData>(`/ai-usage?days=${days}`, report);
+
+  // Pagination for Recent calls table
+  const [recentPageSize, setRecentPageSize] = useState(10);
+  const [recentPage, setRecentPage] = useState(1);
+
   if (!data) return <p>Loading AI usage…</p>;
 
   const t = data.totals;
@@ -29,13 +34,19 @@ export function Usage({ report }: { report: Report }) {
     ["Last call", data.lastAt ? when(data.lastAt) : "—", "Updates every 5 seconds"],
   ];
 
+  const recentList = data.recent ?? [];
+  const recentTotalPages = Math.max(1, Math.ceil(recentList.length / recentPageSize));
+  const safeRecentPage = Math.min(recentPage, recentTotalPages);
+  const recentStartIndex = (safeRecentPage - 1) * recentPageSize;
+  const pagedRecent = recentList.slice(recentStartIndex, recentStartIndex + recentPageSize);
+
   return (
     <>
       <div className="heading">
         <p className="muted">Every model call records its tokens. Add prices in <a href="#settings">Settings</a> to see the cost. Sensitive work uses the local model.</p>
         <div className="row">
           <label className="inline-label">Range
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <select value={days} onChange={(e) => { setDays(Number(e.target.value)); setRecentPage(1); }}>
               {RANGES.map((r) => <option key={r} value={r}>Last {r} days</option>)}
             </select>
           </label>
@@ -130,25 +141,47 @@ export function Usage({ report }: { report: Report }) {
       </section>
 
       <section className="card table">
-        <div className="report-head"><h3>Recent calls</h3><small className="muted">Newest first, up to 100</small></div>
-        {data.recent.length ? (
-          <table>
-            <thead><tr><th>When</th><th>Agent</th><th>Model</th><th>Case</th><th>Tokens</th><th>Cost</th></tr></thead>
-            <tbody>
-              {data.recent.map((r) => (
-                <tr key={r.id}>
-                  <td>{when(r.at)}</td>
-                  <td><strong>{r.agent ?? "—"}</strong><small>{r.department ?? ""}</small></td>
-                  <td>{r.model}<small>{r.provider}</small></td>
-                  <td>{r.case_id ?? "—"}</td>
-                  <td>{tokens(r.input)} + {tokens(r.output)}</td>
-                  <td>{money(r.cost)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
+          <div>
+            <h3>Recent calls</h3>
+            <small className="muted">Newest first, up to 100</small>
+          </div>
+          <select value={recentPageSize} onChange={(e) => { setRecentPageSize(Number(e.target.value)); setRecentPage(1); }} style={{ width: "auto" }}>
+            <option value={10}>10 per page</option>
+            <option value={25}>25 per page</option>
+            <option value={50}>50 per page</option>
+          </select>
+        </div>
+
+        {pagedRecent.length ? (
+          <>
+            <table>
+              <thead><tr><th>When</th><th>Agent</th><th>Model</th><th>Case</th><th>Tokens</th><th>Cost</th></tr></thead>
+              <tbody>
+                {pagedRecent.map((r) => (
+                  <tr key={r.id}>
+                    <td>{when(r.at)}</td>
+                    <td><strong>{r.agent ?? "—"}</strong><small>{r.department ?? ""}</small></td>
+                    <td>{r.model}<small>{r.provider}</small></td>
+                    <td>{r.case_id ?? "—"}</td>
+                    <td>{tokens(r.input)} + {tokens(r.output)}</td>
+                    <td>{money(r.cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+              <span className="muted">
+                Showing {recentStartIndex + 1}–{Math.min(recentStartIndex + recentPageSize, recentList.length)} of {recentList.length} calls
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <button type="button" disabled={safeRecentPage <= 1} onClick={() => setRecentPage(safeRecentPage - 1)}>« Previous</button>
+                <span className="muted" style={{ padding: "0 6px" }}>Page {safeRecentPage} of {recentTotalPages}</span>
+                <button type="button" disabled={safeRecentPage >= recentTotalPages} onClick={() => setRecentPage(safeRecentPage + 1)}>Next »</button>
+              </div>
+            </div>
+          </>
         ) : <p className="report-empty">No calls yet.</p>}
-        <p className="hint">Token counts come from the provider. The built-in fake model is estimated from the text, so the page works before live keys are added. <a href="#settings">Set model prices in Settings</a>.</p>
       </section>
     </>
   );
