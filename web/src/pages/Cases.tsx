@@ -12,6 +12,11 @@ export function Cases({ me, levels, report }: { me: Me; levels?: Level[]; report
   const [key, setKey] = useState("onboarding");
   const [log, setLog] = useState<{ id: number; entries: LogEntry[] }>();
   const [cases, load] = useList<Case>("/cases", report);
+
+  // Pagination for Cases table
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+
   useEffect(() => { api<Workflow[]>("/workflows").then(setWorkflows, report); }, [report]);
   const flow = workflows.find((w) => w.key === key);
 
@@ -27,6 +32,12 @@ export function Cases({ me, levels, report }: { me: Me; levels?: Level[]; report
       report(e);
     }
   }
+
+  const caseList = cases ?? [];
+  const totalPages = Math.max(1, Math.ceil(caseList.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const pagedCases = caseList.slice(startIndex, startIndex + pageSize);
 
   return (
     <div className="columns form-list">
@@ -50,12 +61,20 @@ export function Cases({ me, levels, report }: { me: Me; levels?: Level[]; report
         <button type="submit" className="primary">Start case</button>
       </form>
       <div>
-        {cases?.length ? (
-          <div className="card table">
+        {caseList.length ? (
+          <div className="card table" style={{ padding: "16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+              <h3>Cases</h3>
+              <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ width: "auto" }}>
+                <option value={10}>10 per page</option>
+                <option value={25}>25 per page</option>
+                <option value={50}>50 per page</option>
+              </select>
+            </div>
             <table>
               <thead><tr><th>Case</th><th>Workflow</th><th>Level</th><th>Status</th><th><span className="sr">Log</span></th></tr></thead>
               <tbody>
-                {cases.map((c) => (
+                {pagedCases.map((c) => (
                   <tr key={c.id}>
                     <td>{c.id}</td><td>{workflowName(c.workflow)}</td>
                     <td>{levels?.find((l) => l.code === c.floor)?.name ?? "All locations"}</td>
@@ -65,10 +84,20 @@ export function Cases({ me, levels, report }: { me: Me; levels?: Level[]; report
                 ))}
               </tbody>
             </table>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+              <span className="muted">
+                Showing {startIndex + 1}–{Math.min(startIndex + pageSize, caseList.length)} of {caseList.length} cases
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>« Previous</button>
+                <span className="muted" style={{ padding: "0 6px" }}>Page {safePage} of {totalPages}</span>
+                <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Next »</button>
+              </div>
+            </div>
           </div>
         ) : <Empty title="No cases yet">Fill in the form to start the first one.</Empty>}
         {log && (
-          <div className="card">
+          <div className="card" style={{ marginTop: "16px" }}>
             <div className="heading"><h3>Log for case {log.id}</h3><button onClick={() => setLog(undefined)}>Close</button></div>
             {log.entries.map((e, i) => (
               <details key={i}>
