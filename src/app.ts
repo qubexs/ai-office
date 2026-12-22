@@ -562,12 +562,16 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", extensionRoutes(db, config));
   app.use("/api", aiProviderRoutes(db, config));
   app.use("/api", skillCollectionRoutes(db, config));
+  // Read-only Telegram feed (messages + agent actions). It only reads the
+  // database, so it stays in the main server like /api/whatsapp instead of
+  // being proxied to the background extension service.
+  app.use("/api/telegram", createTelegramExtensionApiRouter(db, config));
+
   if (config.NODE_ENV === "test") {
     // Unit tests mount the routers in-process; the real server proxies to the
     // dedicated background extension service (src/extensionService.ts).
     app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter(db, config));
     app.use("/api/telegram-ext", createTelegramExtensionRouter(db, config));
-    app.use("/api/telegram", createTelegramExtensionApiRouter(db, config));
     app.use("/api/discord-ext", createDiscordExtensionRouter(db, config));
     app.use("/api/threads-ext", createThreadsExtensionRouter(db, config));
     app.use("/api/x-ext", createXExtensionRouter(db, config));
@@ -575,7 +579,7 @@ export function createApp(db: Db, config: Config) {
     app.use("/api/web-ext", createWebExtensionRouter(db, config));
   } else {
     for (const prefix of [
-      "/api/whatsapp-ext", "/api/telegram-ext", "/api/telegram", "/api/discord-ext",
+      "/api/whatsapp-ext", "/api/telegram-ext", "/api/discord-ext",
       "/api/threads-ext", "/api/x-ext", "/api/linkedin-ext", "/api/web-ext",
     ]) {
       app.use(prefix, (req, res) => {

@@ -87,7 +87,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   const canSimulate = me.role !== "staff" && st.extensionActive;
 
   // Telegram state
-  const tData = telegramData ?? { status: { extensionActive: true }, summary: { total: 0, queued: 0, running: 0, done: 0, failed: 0, waitingApproval: 0, problems: 0, repliesSent: 0 }, messages: [], actions: [] };
+  const tData = telegramData;
 
   async function simulate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -419,21 +419,38 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "telegram" && (
         <>
-          <section className="card">
+          {/* Top Infographic / Report Status Bar */}
+          <section className="card kpi-card-section" style={{ marginBottom: "20px" }}>
             <div className="card-head">
-              <h3>Telegram media relationship</h3>
-              <Pill tone="info">Web QR first · Bot API fallback</Pill>
+              <h3>Realtime Telegram Report Status Infographic</h3>
+              <span className="muted">Live overview of incoming reports and AI handling</span>
             </div>
-            <p className="hint">Link your Telegram account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the bot API fallback still works.</p>
-            <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>Telegram session</span>
-              <strong>Web QR session or <code>TELEGRAM_BOT_TOKEN</code> fallback</strong>
-              <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
+            <div className="whatsapp-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "12px", marginTop: "12px" }}>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Total</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{tData.summary.total}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Queued</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{tData.summary.queued}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Running</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{tData.summary.running}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Done</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#0c6446" }}>{tData.summary.done}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Waiting Approval</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#7d4b00" }}>{tData.summary.waitingApproval}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Replies Sent</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#2038a8" }}>{tData.summary.repliesSent}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Problems / Failed</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#9d2019" }}>{tData.summary.problems}</strong>
+              </div>
             </div>
-            <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
           </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: sidebarOpen ? "minmax(0, 1.8fr) minmax(320px, 1fr)" : "minmax(0, 1fr)", gap: "20px", alignItems: "start", marginTop: "20px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: sidebarOpen ? "minmax(0, 1.8fr) minmax(320px, 1fr)" : "minmax(0, 1fr)", gap: "20px", alignItems: "start" }}>
             <div style={{ display: "grid", gap: "16px" }}>
               <section className="card table" style={{ margin: 0, padding: "16px" }}>
                 <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
@@ -468,8 +485,22 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
               </div>
               {sidebarOpen && (
                 <>
+                  <section className="card" style={{ margin: 0 }}>
+                    <div className="card-head">
+                      <h3>Telegram media relationship</h3>
+                      <Pill tone="info">Web QR first · Bot API fallback</Pill>
+                    </div>
+                    <p className="hint">Link your Telegram account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the bot API fallback still works.</p>
+                    <div className="status-line" style={{ margin: "14px 0" }}>
+                      <span>Telegram session</span>
+                      <strong>Web QR session or <code>TELEGRAM_BOT_TOKEN</code> fallback</strong>
+                      <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
+                    </div>
+                    <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
+                  </section>
+
                   <ExtensionConnect extKey="telegram" label="Telegram" report={report} />
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)", marginTop: "12px" }}>
+                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
                     <h4 style={{ marginBottom: "10px" }}>Telegram Bot API fallback</h4>
                     <TelegramQRLogin report={report} />
                   </div>
