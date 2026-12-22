@@ -135,7 +135,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       .map((c) => ({ key: c.key, label: c.label, short: c.label.slice(0, 2).toUpperCase(), channel: c })),
   ];
   const activeChannel = list.find((c) => c.key === activeTab);
-  const activePreset = SOCIAL_PRESETS.find((p) => p.key === activeTab);
+  const activePreset = SOCIAL_PRESETS.find((p) => p.key === activeTab && !builtinKeys.has(p.key));
 
   // Filtered messages
   const filteredMessages = (data.messages ?? []).filter((m) => {
