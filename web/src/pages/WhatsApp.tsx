@@ -66,6 +66,17 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   const [activeTab, setActiveTab] = useState<string>("whatsapp");
   const [addingChannel, setAddingChannel] = useState(false);
   const [tested, setTested] = useState<Record<number, { ok: boolean; text: string }>>({});
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Search & Filters for future-proof scale management
+  const [msgSearch, setMsgSearch] = useState("");
+  const [msgStatusFilter, setMsgStatusFilter] = useState("all");
+  const [actionSearch, setActionSearch] = useState("");
+  const [actionStatusFilter, setActionStatusFilter] = useState("all");
+  const [msgPageSize, setMsgPageSize] = useState(10);
+  const [actionPageSize, setActionPageSize] = useState(10);
+  const [msgPage, setMsgPage] = useState(1);
+  const [actionPage, setActionPage] = useState(1);
 
   if (!data) return <p>Loading social media…</p>;
 
@@ -112,7 +123,6 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   ];
   const builtinKeys = new Set(builtin.map((b) => b.key));
   const list = channels ?? [];
-  // Default media tabs are always present; any extra channel added in Settings appears after them.
   const media: { key: string; label: string; short: string; channel?: AdminChannel }[] = [
     ...SOCIAL_PRESETS.filter((p) => !builtinKeys.has(p.key))
       .map((p) => ({ key: p.key, label: p.label, short: p.short, channel: list.find((c) => c.key === p.key) })),
@@ -121,6 +131,32 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   ];
   const activeChannel = list.find((c) => c.key === activeTab);
   const activePreset = SOCIAL_PRESETS.find((p) => p.key === activeTab);
+
+  // Filtered messages
+  const filteredMessages = (data.messages ?? []).filter((m) => {
+    const q = msgSearch.trim().toLowerCase();
+    const matchSearch = !q || m.from.toLowerCase().includes(q) || (m.name ?? "").toLowerCase().includes(q) || (m.body ?? "").toLowerCase().includes(q);
+    const matchStatus = msgStatusFilter === "all" || (m.caseStatus ?? "unknown") === msgStatusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  // Filtered actions
+  const filteredActions = (data.actions ?? []).filter((a) => {
+    const q = actionSearch.trim().toLowerCase();
+    const matchSearch = !q || a.agent.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q) || (a.preview ?? "").toLowerCase().includes(q) || String(a.caseId).includes(q);
+    const matchStatus = actionStatusFilter === "all" || a.status === actionStatusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const msgTotalPages = Math.max(1, Math.ceil(filteredMessages.length / msgPageSize));
+  const safeMsgPage = Math.min(msgPage, msgTotalPages);
+  const msgStartIndex = (safeMsgPage - 1) * msgPageSize;
+  const pagedMessages = filteredMessages.slice(msgStartIndex, msgStartIndex + msgPageSize);
+
+  const actionTotalPages = Math.max(1, Math.ceil(filteredActions.length / actionPageSize));
+  const safeActionPage = Math.min(actionPage, actionTotalPages);
+  const actionStartIndex = (safeActionPage - 1) * actionPageSize;
+  const pagedActions = filteredActions.slice(actionStartIndex, actionStartIndex + actionPageSize);
 
   return (
     <>
@@ -151,85 +187,215 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "whatsapp" && (
         <>
-          <div className="columns whatsapp-top">
-            <section className="card whatsapp-status">
-              <div className="card-head">
-                <h3>Meta Cloud API webhook</h3>
-                <Pill tone={ready ? "ok" : "warn"}>{ready ? "Webhook ready" : "Setup needed"}</Pill>
+          {/* Top Infographic / Report Status Bar */}
+          <section className="card kpi-card-section" style={{ marginBottom: "20px" }}>
+            <div className="card-head">
+              <h3>Realtime WhatsApp Report Status Infographic</h3>
+              <span className="muted">Live overview of incoming reports and AI handling</span>
+            </div>
+            <div className="whatsapp-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "12px", marginTop: "12px" }}>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Total</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{s.total}</strong>
               </div>
-              <div className="endpoint-box">
-                <span>Callback URL</span>
-                <code>{st.webhookUrl}</code>
-                <small>Verify token header is checked by Meta on <code>GET {st.webhookPath}</code>; signed messages use <code>POST {st.webhookPath}</code>.</small>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Queued</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{s.queued}</strong>
               </div>
-              <div className="status-flags">
-                <ConfigFlag ok={st.verifyTokenConfigured} label="Verify token" />
-                <ConfigFlag ok={st.appSecretConfigured} label="App secret" />
-                <ConfigFlag ok={st.accessTokenConfigured} label="Access token" />
-                <ConfigFlag ok={st.phoneNumberIdConfigured} label="Phone number ID" />
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Running</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{s.running}</strong>
               </div>
-              <dl className="worker-meta whatsapp-meta">
-                <div><dt>Default location</dt><dd>{st.floor}</dd></div>
-                <div><dt>Environment</dt><dd>{st.environment}</dd></div>
-                <div><dt>Reply approval</dt><dd>{st.replyNeedsApproval ? "Human approval required" : "Automatic"}</dd></div>
-                <div><dt>Phone number ID</dt><dd>{st.phoneNumberId ?? "—"}</dd></div>
-              </dl>
-              <p className="hint">Flow: client message → webhook creates a case → <strong>WhatsApp intake agent</strong> classifies it → <strong>Social reply agent</strong> drafts an acknowledgment → approval → <code>send_whatsapp</code> sends the reply.</p>
-            </section>
-
-            <section className="card">
-              <div className="card-head"><h3>Realtime WhatsApp report status</h3><span className="muted">Scoped to your access</span></div>
-              <div className="whatsapp-kpis">
-                <div><span>Reports received</span><strong>{s.total}</strong></div>
-                <div><span>Queued</span><strong>{s.queued}</strong></div>
-                <div><span>Running</span><strong>{s.running}</strong></div>
-                <div><span>Done</span><strong>{s.done}</strong></div>
-                <div><span>Waiting approval</span><strong>{s.waitingApproval}</strong></div>
-                <div><span>Replies sent</span><strong>{s.repliesSent}</strong></div>
-                <div><span>Problems / failed</span><strong>{s.problems}</strong></div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Done</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#0c6446" }}>{s.done}</strong>
               </div>
-              {canSimulate && (
-                <form className="simulate-form" onSubmit={simulate}>
-                  <h4>Simulate an incoming WhatsApp report</h4>
-                  <div className="pair">
-                    <label>From phone<input name="from" placeholder="+60123456789" required minLength={5} maxLength={30} /></label>
-                    <label>Sender name<input name="name" placeholder="Client name" maxLength={80} /></label>
-                  </div>
-                  <label>Message<textarea name="message" rows={2} placeholder="My invoice is wrong / I need help with…" required maxLength={4000} /></label>
-                  {me.floor === "*" && levels && (
-                    <label>Location
-                      <select name="floor" defaultValue={st.floor}>
-                        {levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  <button type="submit" className="primary" disabled={busy}>{busy ? "Sending…" : "Simulate report"}</button>
-                </form>
-              )}
-            </section>
-          </div>
-
-          <section className="card table">
-            <div className="report-head"><h3>Incoming WhatsApp reports</h3><span className="muted">{data.messages.length} recent</span></div>
-            {data.messages.length ? (
-              <table>
-                <thead><tr><th>Received</th><th>Sender</th><th>Message</th><th>Case</th><th>Location</th></tr></thead>
-                <tbody>
-                  {data.messages.map((m) => (
-                    <tr key={m.messageId}>
-                      <td>{when(m.at)}</td>
-                      <td><strong>{m.name || m.from}</strong><small>{m.from}</small></td>
-                      <td className="message-cell">{m.body}</td>
-                      <td>{m.caseId ? <><strong>Case #{m.caseId}</strong><small><Pill tone={TONE[m.caseStatus ?? ""] ?? "idle"}>{sentence(m.caseStatus ?? "unknown")}</Pill></small></> : "—"}</td>
-                      <td>{m.floor ? sentence(m.floor) : "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : <Empty title="No WhatsApp reports yet">Incoming webhook messages appear here. Use the simulator above to test the flow locally.</Empty>}
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Waiting Approval</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#7d4b00" }}>{s.waitingApproval}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Replies Sent</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#2038a8" }}>{s.repliesSent}</strong>
+              </div>
+              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <span>Problems / Failed</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#9d2019" }}>{s.problems}</strong>
+              </div>
+            </div>
           </section>
 
-          <WhatsAppQRLogin report={report} />
+          {/* Two-Column Swapped Layout with Collapsible Right Sidebar */}
+          <div style={{ display: "grid", gridTemplateColumns: sidebarOpen ? "minmax(0, 1.8fr) minmax(320px, 1fr)" : "minmax(0, 1fr)", gap: "20px", alignItems: "start" }}>
+            
+            {/* Left Column (Main / Wider Content): Incoming Reports & Recent Actions */}
+            <div style={{ display: "grid", gap: "16px" }}>
+              
+              {/* Incoming WhatsApp Reports Table with Search, Filter & Pagination */}
+              <section className="card table" style={{ margin: 0, padding: "16px" }}>
+                <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
+                  <h3>Incoming WhatsApp reports</h3>
+                  <span className="muted">{filteredMessages.length} of {data.messages.length} shown</span>
+                </div>
+                
+                <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "10px", marginBottom: "14px" }}>
+                  <input type="text" placeholder="Search by name, phone or message text…" value={msgSearch} onChange={(e) => { setMsgSearch(e.target.value); setMsgPage(1); }} />
+                  <select value={msgStatusFilter} onChange={(e) => { setMsgStatusFilter(e.target.value); setMsgPage(1); }}>
+                    <option value="all">All Statuses</option>
+                    <option value="queued">Queued</option>
+                    <option value="running">Running</option>
+                    <option value="done">Done</option>
+                    <option value="failed">Failed</option>
+                  </select>
+                  <select value={msgPageSize} onChange={(e) => { setMsgPageSize(Number(e.target.value)); setMsgPage(1); }}>
+                    <option value={10}>10 per page</option>
+                    <option value={25}>25 per page</option>
+                    <option value={50}>50 per page</option>
+                  </select>
+                </div>
+
+                {pagedMessages.length ? (
+                  <table style={{ width: "100%" }}>
+                    <thead><tr><th>Received</th><th>Sender</th><th>Message</th><th>Case</th><th>Location</th></tr></thead>
+                    <tbody>
+                      {pagedMessages.map((m) => (
+                        <tr key={m.messageId}>
+                          <td>{when(m.at)}</td>
+                          <td><strong>{m.name || m.from}</strong><small>{m.from}</small></td>
+                          <td className="message-cell">{m.body}</td>
+                          <td>{m.caseId ? <><strong>Case #{m.caseId}</strong><small><Pill tone={TONE[m.caseStatus ?? ""] ?? "idle"}>{sentence(m.caseStatus ?? "unknown")}</Pill></small></> : "—"}</td>
+                          <td>{m.floor ? sentence(m.floor) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <Empty title="No WhatsApp reports match your filter">Try clearing your search or status filter.</Empty>}
+                {filteredMessages.length > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+                    <span className="muted">
+                      Showing {msgStartIndex + 1}–{Math.min(msgStartIndex + msgPageSize, filteredMessages.length)} of {filteredMessages.length} reports
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <button type="button" disabled={safeMsgPage <= 1} onClick={() => setMsgPage(safeMsgPage - 1)}>« Previous</button>
+                      <span className="muted" style={{ padding: "0 6px" }}>Page {safeMsgPage} of {msgTotalPages}</span>
+                      <button type="button" disabled={safeMsgPage >= msgTotalPages} onClick={() => setMsgPage(safeMsgPage + 1)}>Next »</button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Recent Agent Actions Table with Search, Filter & Pagination */}
+              <section className="card table" style={{ margin: 0, padding: "16px" }}>
+                <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
+                  <h3>Recent social media agent actions</h3>
+                  <span className="muted">{filteredActions.length} of {data.actions.length} shown</span>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "10px", marginBottom: "14px" }}>
+                  <input type="text" placeholder="Search by agent, case # or preview text…" value={actionSearch} onChange={(e) => { setActionSearch(e.target.value); setActionPage(1); }} />
+                  <select value={actionStatusFilter} onChange={(e) => { setActionStatusFilter(e.target.value); setActionPage(1); }}>
+                    <option value="all">All Statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="done">Done</option>
+                    <option value="failed">Failed</option>
+                    <option value="blocked">Blocked</option>
+                  </select>
+                  <select value={actionPageSize} onChange={(e) => { setActionPageSize(Number(e.target.value)); setActionPage(1); }}>
+                    <option value={10}>10 per page</option>
+                    <option value={25}>25 per page</option>
+                    <option value={50}>50 per page</option>
+                  </select>
+                </div>
+
+                {pagedActions.length ? (
+                  <table style={{ width: "100%" }}>
+                    <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
+                    <tbody>
+                      {pagedActions.map((a) => (
+                        <tr key={a.id}>
+                          <td><strong>Case #{a.caseId}</strong></td>
+                          <td>{sentence(a.agent)}</td>
+                          <td>{sentence(a.kind)}</td>
+                          <td><Pill tone={TONE[a.status] ?? "idle"}>{sentence(a.status)}</Pill>{a.note && <small>{a.note}</small>}</td>
+                          <td className="message-cell">{a.preview}{a.to && <small>To: {a.to}</small>}</td>
+                          <td>{when(a.at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <Empty title="No social agent actions match your filter" />}
+                {filteredActions.length > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+                    <span className="muted">
+                      Showing {actionStartIndex + 1}–{Math.min(actionStartIndex + actionPageSize, filteredActions.length)} of {filteredActions.length} actions
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <button type="button" disabled={safeActionPage <= 1} onClick={() => setActionPage(safeActionPage - 1)}>« Previous</button>
+                      <span className="muted" style={{ padding: "0 6px" }}>Page {safeActionPage} of {actionTotalPages}</span>
+                      <button type="button" disabled={safeActionPage >= actionTotalPages} onClick={() => setActionPage(safeActionPage + 1)}>Next »</button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+            </div>
+
+            {/* Right Column (Narrower / Smaller Sidebar with Hide/Unhide Toggle) */}
+            <div style={{ display: "grid", gap: "16px" }}>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} style={{ background: "#e6ebff", color: "#2038a8", border: "1px solid #b3c2ff", padding: "0.3rem 0.8rem", borderRadius: "6px", fontSize: "0.85rem", fontWeight: 500 }}>
+                  {sidebarOpen ? "« Hide Control Sidebar" : "Show Control Sidebar »"}
+                </button>
+              </div>
+
+              {sidebarOpen && (
+                <>
+                  <section className="card" style={{ margin: 0 }}>
+                    <div className="card-head">
+                      <h3>Meta Cloud API webhook</h3>
+                      <Pill tone={ready ? "ok" : "warn"}>{ready ? "Webhook ready" : "Setup needed"}</Pill>
+                    </div>
+                    <div className="endpoint-box">
+                      <span>Callback URL</span>
+                      <code>{st.webhookUrl}</code>
+                      <small>Verify token header is checked by Meta on <code>GET {st.webhookPath}</code>; signed messages use <code>POST {st.webhookPath}</code>.</small>
+                    </div>
+                    <div className="status-flags" style={{ marginTop: "10px" }}>
+                      <ConfigFlag ok={st.verifyTokenConfigured} label="Verify token" />
+                      <ConfigFlag ok={st.appSecretConfigured} label="App secret" />
+                      <ConfigFlag ok={st.accessTokenConfigured} label="Access token" />
+                      <ConfigFlag ok={st.phoneNumberIdConfigured} label="Phone number ID" />
+                    </div>
+                    <dl className="worker-meta whatsapp-meta" style={{ marginTop: "10px" }}>
+                      <div><dt>Default location</dt><dd>{st.floor}</dd></div>
+                      <div><dt>Environment</dt><dd>{st.environment}</dd></div>
+                      <div><dt>Reply approval</dt><dd>{st.replyNeedsApproval ? "Human approval required" : "Automatic"}</dd></div>
+                      <div><dt>Phone number ID</dt><dd>{st.phoneNumberId ?? "—"}</dd></div>
+                    </dl>
+                    <p className="hint">Flow: client message → webhook creates a case → <strong>WhatsApp intake agent</strong> classifies it → <strong>Social reply agent</strong> drafts an acknowledgment → approval → <code>send_whatsapp</code> sends the reply.</p>
+                  </section>
+
+                  <WhatsAppQRLogin report={report} />
+
+                  {canSimulate && (
+                    <section className="card" style={{ margin: 0 }}>
+                      <form className="simulate-form" onSubmit={simulate}>
+                        <h4>Simulate an incoming WhatsApp report</h4>
+                        <div className="pair">
+                          <label>From phone<input name="from" placeholder="+60123456789" required minLength={5} maxLength={30} /></label>
+                          <label>Sender name<input name="name" placeholder="Client name" maxLength={80} /></label>
+                        </div>
+                        <label>Message<textarea name="message" rows={3} placeholder="My invoice is wrong / I need help with…" required maxLength={4000} /></label>
+                        {me.floor === "*" && levels && (
+                          <label>Location
+                            <select name="floor" defaultValue={st.floor}>
+                              {levels.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                            </select>
+                          </label>
+                        )}
+                        <button type="submit" className="primary" disabled={busy} style={{ width: "100%", marginTop: "8px" }}>{busy ? "Sending…" : "Simulate report"}</button>
+                      </form>
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+
+          </div>
         </>
       )}
 
@@ -357,27 +523,6 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           <p className="hint">{activePreset.hint} Ask an administrator to connect {activePreset.label} in Settings → Social channels.</p>
         </section>
       )}
-
-      <section className="card table" style={{ marginTop: "24px" }}>
-        <div className="report-head"><h3>Recent social media agent actions</h3><span className="muted">{data.actions.length} recent</span></div>
-        {data.actions.length ? (
-          <table>
-            <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
-            <tbody>
-              {data.actions.map((a) => (
-                <tr key={a.id}>
-                  <td><strong>Case #{a.caseId}</strong></td>
-                  <td>{sentence(a.agent)}</td>
-                  <td>{sentence(a.kind)}</td>
-                  <td><Pill tone={TONE[a.status] ?? "idle"}>{sentence(a.status)}</Pill>{a.note && <small>{a.note}</small>}</td>
-                  <td className="message-cell">{a.preview}{a.to && <small>To: {a.to}</small>}</td>
-                  <td>{when(a.at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <Empty title="No social agent work yet" />}
-      </section>
 
       {addingChannel && (
         <Modal title="Add Social Media Medium" submit="Add medium" onClose={() => setAddingChannel(false)}
