@@ -47,7 +47,7 @@ export function settingsRoutes(db: Db, config: Config) {
   });
 
   router.get("/users", async (_req, res) => {
-    admin(_req as unknown as Response);
+    admin(res);
     res.json(await rows<{ id: number; email: string; role: string; department: string; floor: string; active: number }>(
       db, "SELECT id,email,role,department,floor,active FROM users ORDER BY email"
     ));
