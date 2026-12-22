@@ -5,7 +5,7 @@
 import express, { type Response } from "express";
 import { z } from "zod";
 import type { Config } from "./config.js";
-import { audit, exec, rows, type Db } from "./db.js";
+import { audit, exec, rows, type Conn, type Db } from "./db.js";
 import { Problem, type Actor } from "./engine.js";
 import multer from "multer";
 import AdmZip from "adm-zip";
@@ -87,6 +87,12 @@ export async function subscribedExtensions(db: Db, event: string): Promise<{ key
   return list
     .filter((row) => row.events.split(",").some((e) => e === "*" || e === event))
     .map((row) => ({ key: row.key, endpoint: row.endpoint, token: row.token, secret: row.secret }));
+}
+
+/** True when an extension is installed and switched on. An unregistered key is treated as active for backwards compatibility. */
+export async function extensionActive(db: Conn, key: string): Promise<boolean> {
+  const found = await rows<{ active: number }>(db, "SELECT active FROM extensions WHERE key=?", [key]);
+  return found.length ? Boolean(found[0].active) : true;
 }
 
 export async function seedExtensions(db: Db): Promise<void> {

@@ -97,7 +97,7 @@ export interface RuntimeData {
 }
 export interface WhatsAppData {
   status: {
-    webhookPath: string; webhookUrl: string;
+    webhookPath: string; webhookUrl: string; extensionActive: boolean;
     verifyTokenConfigured: boolean; appSecretConfigured: boolean; accessTokenConfigured: boolean;
     phoneNumberIdConfigured: boolean; phoneNumberId: string | null;
     floor: string; environment: string; replyNeedsApproval: boolean;

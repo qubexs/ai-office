@@ -17,12 +17,14 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
   const [result, setResult] = useState("");
+  const [enabled, setEnabled] = useState(true);
 
   async function checkStatus() {
     try {
-      const res = await api<{ status: string; qr: string }>("/whatsapp-ext/status");
+      const res = await api<{ status: string; qr: string; extensionActive?: boolean }>("/whatsapp-ext/status");
       setStatus(res.status);
       setQrUrl(res.qr || "");
+      if (typeof res.extensionActive === "boolean") setEnabled(res.extensionActive);
     } catch {
       // keep the last known state while the server is restarting
     }
@@ -99,6 +101,11 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
         Link your own WhatsApp account by scanning a QR code. It runs in the background on this Node server via{" "}
         <code>whatsapp-web.js</code> and keeps the session after a restart — no Meta Cloud API tokens needed.
       </p>
+      {!enabled && (
+        <p className="error" style={{ marginTop: 10 }}>
+          This WhatsApp extension is currently <strong>inactive</strong>. Switch it ON in the Extensions list to enable QR login, incoming reports and replies.
+        </p>
+      )}
 
       <div className="columns whatsapp-top" style={{ marginTop: 14 }}>
         <div>
@@ -108,11 +115,11 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
           </div>
           {status !== "connected" && (
             <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="primary" onClick={() => void connect()} disabled={busy || status === "initializing" || status === "qr_ready"}>
+              <button type="button" className="primary" onClick={() => void connect()} disabled={!enabled || busy || status === "initializing" || status === "qr_ready"}>
                 {busy ? "Starting WhatsApp…" : "Generate QR code"}
               </button>
               {(status === "qr_ready" || status === "initializing") && (
-                <button type="button" onClick={() => void restart()} disabled={busy}>
+                <button type="button" onClick={() => void restart()} disabled={!enabled || busy}>
                   {busy ? "Restarting…" : "New QR code"}
                 </button>
               )}

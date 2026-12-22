@@ -6,6 +6,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.js";
 import { exec, rows, type Db } from "./db.js";
+import { extensionActive } from "./extensions.js";
 import { ingestWhatsAppMessage } from "./whatsapp.js";
 
 /**
@@ -122,6 +123,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     starting = true;
     clientStatus = "initializing";
 
+    const start = () => {
     let c: any;
     try {
       c = new Client({
@@ -227,6 +229,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
           console.log("WhatsApp message received (no database connected):", msg.from);
           return;
         }
+        if (!(await extensionActive(db, "whatsapp"))) return;
         if (msg.fromMe || msg.isStatus) return;
         const fromRaw = String(msg.from ?? "");
         if (!fromRaw || fromRaw.endsWith("@g.us") || fromRaw.endsWith("@broadcast")) return;
@@ -309,6 +312,21 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
         setLinked(false);
         scheduleReconnect();
       });
+    };
+
+    if (db) {
+      void extensionActive(db, "whatsapp").then((active) => {
+        if (!active) {
+          console.log("WhatsApp extension is turned off in Settings → Integrations; skipping connection.");
+          starting = false;
+          clientStatus = "disconnected";
+          return;
+        }
+        start();
+      }).catch(() => start());
+    } else {
+      start();
+    }
   }
 
   // Reconnect an already-linked phone automatically after a server restart.
@@ -317,9 +335,12 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   // explicit unlink (which removes the profile and sets the flag to "0") skips it.
   const hasSavedSession = () => existsSync(join(sessionDir, "Default"));
   if (db && config && config.NODE_ENV !== "test" && hasSavedSession()) {
-    void rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_unlinked'")
-      .then((found) => {
-        if (found[0]?.value !== "1") {
+    void Promise.all([
+      extensionActive(db, "whatsapp"),
+      rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_unlinked'"),
+    ])
+      .then(([active, found]) => {
+        if (active && found[0]?.value !== "1") {
           console.log("WhatsApp Web saved session found; reconnecting…");
           setLinked(true);
           initClient();
@@ -329,17 +350,56 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   }
 
   // Outbox drain for replies produced by background workers in another process.
+  // Also watch the extension's active switch so disabling WhatsApp in Settings
+  // closes the linked browser and stops receiving/sending messages.
   if (db) {
-    const timer = setInterval(() => void flushOutbox(), 2000);
+    let lastActive: boolean | null = null;
+    const checkExtensionState = async () => {
+      try {
+        const active = await extensionActive(db, "whatsapp");
+        if (lastActive === active) return;
+        const wasKnown = lastActive !== null;
+        lastActive = active;
+        if (!wasKnown) return;
+        if (!active) {
+          console.log("WhatsApp extension disabled in Settings; closing linked session.");
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
+          await resetClient();
+          clientStatus = "disconnected";
+          setLinked(false);
+          return;
+        }
+        const [unlinked] = await rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='whatsapp_unlinked'");
+        if (!client && !starting && unlinked?.value !== "1" && hasSavedSession()) {
+          console.log("WhatsApp extension enabled in Settings; reconnecting saved session…");
+          initClient();
+        }
+      } catch {
+        // ignore transient database errors while polling
+      }
+    };
+    void checkExtensionState();
+    const timer = setInterval(() => {
+      void checkExtensionState();
+      void flushOutbox();
+    }, 2000);
     timer.unref();
   }
 
-  router.get("/status", (_req, res) => {
+  router.get("/status", async (_req, res) => {
     const me = client?.info?.wid?._serialized ?? client?.info?.wid?.user ?? null;
-    res.json({ status: clientStatus, qr: qrCodeData, me, name: client?.info?.pushname ?? null });
+    const enabled = db ? await extensionActive(db, "whatsapp").catch(() => true) : true;
+    res.json({ status: clientStatus, qr: qrCodeData, me, name: client?.info?.pushname ?? null, extensionActive: enabled });
   });
 
   router.post("/connect", async (_req, res) => {
+    if (db && !(await extensionActive(db, "whatsapp"))) {
+      res.status(403).json({ error: "WhatsApp extension is inactive. Enable it in Settings → Integrations." });
+      return;
+    }
     setUnlinked(false);
     if (clientStatus === "connected") {
       return void res.json({ ok: true, status: clientStatus });
@@ -353,6 +413,10 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
 
   // Force a brand-new QR (e.g. the previous code expired).
   router.post("/restart", async (_req, res) => {
+    if (db && !(await extensionActive(db, "whatsapp"))) {
+      res.status(403).json({ error: "WhatsApp extension is inactive. Enable it in Settings → Integrations." });
+      return;
+    }
     setUnlinked(false);
     await resetClient();
     initClient();

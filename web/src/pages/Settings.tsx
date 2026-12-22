@@ -464,6 +464,7 @@ export function Settings({ report }: { report: Report }) {
   const [extNotice, setExtNotice] = useState("");
   const [extUploading, setExtUploading] = useState(false);
   const [extBusy, setExtBusy] = useState<number | null>(null);
+  const [qrExtension, setQrExtension] = useState<ExtensionModule | null>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
 
   async function handleZipUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -721,25 +722,8 @@ export function Settings({ report }: { report: Report }) {
           </section>
 
           <section className="card">
-            <div className="card-head"><h3>Built-in social connectors</h3><a href="#social">Open Social media hub →</a></div>
-            <div className="columns settings-columns">
-              <div className="provider-card">
-                <div className="card-head"><h4>WhatsApp Cloud API</h4><Pill tone={integrations.whatsapp.configured ? "ok" : "idle"}>{integrations.whatsapp.configured ? "connected" : "recorded only"}</Pill></div>
-                <div className="status-line"><span>Phone number ID</span><strong>{integrations.whatsapp.phoneNumberId ?? "not set"}</strong>
-                  <small>{integrations.whatsapp.verifyTokenSet ? "verify token set" : "verify token missing"} · {integrations.whatsapp.appSecretSet ? "app secret set" : "app secret missing"}</small></div>
-                <p className="hint">Webhook: <code>/api/webhooks/whatsapp</code>. Uses <code>WHATSAPP_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, <code>WHATSAPP_VERIFY_TOKEN</code> and <code>WHATSAPP_APP_SECRET</code>.</p>
-              </div>
-              <div className="provider-card">
-                <div className="card-head"><h4>Telegram, Discord &amp; Threads</h4><Pill tone={integrations.telegram.configured || integrations.discord.configured || integrations.threads.configured ? "ok" : "idle"}>
-                  {integrations.telegram.configured || integrations.discord.configured || integrations.threads.configured ? "partly connected" : "recorded only"}</Pill></div>
-                <div className="status-line"><span>Telegram bot</span><strong>{integrations.telegram.configured ? "connected" : "not set"}</strong>
-                  <small>{integrations.telegram.botTokenSet ? "bot token saved" : "set TELEGRAM_BOT_TOKEN or use QR login"}</small></div>
-                <div className="status-line"><span>Discord bot</span><strong>{integrations.discord.configured ? "connected" : "not set"}</strong>
-                  <small>{integrations.discord.botTokenSet ? "bot token saved" : "set DISCORD_BOT_TOKEN or use QR login"}</small></div>
-                <div className="status-line"><span>Threads</span><strong>{integrations.threads.configured ? "connected" : "not set"}</strong>
-                  <small>User: {integrations.threads.userId ?? "set THREADS_USER_ID"} · {integrations.threads.accessTokenSet ? "token set" : "token missing"}</small></div>
-              </div>
-            </div>
+            <div className="card-head"><h3>Built-in messaging &amp; social connectors</h3><a href="#social">Open Social media hub →</a></div>
+            <p className="hint">WhatsApp, Telegram, Discord, Threads, X and LinkedIn are managed in the Social media hub and their extension switches live in <button type="button" className="link-btn" onClick={() => setTab("integrations")}>Integrations &amp; Extensions</button>. This tab only holds custom outbound channels.</p>
           </section>
         </>
       )}
@@ -849,6 +833,9 @@ export function Settings({ report }: { report: Report }) {
                       {extTested[m.id] && <small className={extTested[m.id].ok ? "ok-text" : "error"}>{extTested[m.id].text}</small>}
                     </div>
                     <div className="ext-manage-actions row">
+                      {["whatsapp", "telegram", "discord"].includes(m.key) && (
+                        <button onClick={() => setQrExtension(m)}>{m.key === "whatsapp" ? "QR login" : "Connect"}</button>
+                      )}
                       <button onClick={() => setExtView(m)}>View</button>
                       <button onClick={() => void testExtension(m)}>Test</button>
                       <button onClick={() => setExtDialog({ module: m })}>Edit</button>
@@ -861,12 +848,21 @@ export function Settings({ report }: { report: Report }) {
           </section>
 
           <div className="columns settings-columns" style={{ marginTop: 16 }}>
-            <WhatsAppQRLogin report={report} />
-            <TelegramQRLogin report={report} />
-          </div>
-
-          <div className="columns settings-columns" style={{ marginTop: 16 }}>
-            <DiscordQRLogin report={report} />
+            {qrExtension ? (
+              <div>
+                <div className="row" style={{ justifyContent: "flex-end", marginBottom: 6 }}>
+                  <button type="button" onClick={() => setQrExtension(null)}>Close {qrExtension.label} connection</button>
+                </div>
+                {qrExtension.key === "whatsapp" && <WhatsAppQRLogin report={report} />}
+                {qrExtension.key === "telegram" && <TelegramQRLogin report={report} />}
+                {qrExtension.key === "discord" && <DiscordQRLogin report={report} />}
+              </div>
+            ) : (
+              <section className="card">
+                <div className="card-head"><h3>Device / bot connections</h3></div>
+                <p className="hint">Use the <strong>QR login</strong> / <strong>Connect</strong> button on the WhatsApp, Telegram or Discord extension row above to link a device or bot. Toggling an extension off stops its integration across the app.</p>
+              </section>
+            )}
             <section className="card">
               <div className="card-head"><h3>Mail &amp; webhook gateway</h3></div>
               <div className="status-line"><span>Mail provider</span><strong>{sentence(integrations.mail.provider)}</strong>

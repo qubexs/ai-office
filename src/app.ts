@@ -16,7 +16,7 @@ import { overviewRoutes } from "./overview.js";
 import { listWorkers, summarizeWorkers } from "./runtime.js";
 import { skillCollectionRoutes } from "./skillCollections.js";
 import { settingsRoutes } from "./settings.js";
-import { extensionRoutes } from "./extensions.js";
+import { extensionActive, extensionRoutes } from "./extensions.js";
 import { aiProviderRoutes } from "./aiProviders.js";
 import { authRoutes } from "./sso.js";
 import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
@@ -129,6 +129,10 @@ export function createApp(db: Db, config: Config) {
         throw new Problem("invalid WhatsApp signature", 401);
     } else if (config.NODE_ENV === "production") {
       throw new Problem("WhatsApp webhook secret is not configured", 503);
+    }
+    if (!(await extensionActive(db, "whatsapp"))) {
+      res.json({ ok: true, received: 0, accepted: 0, ignored: true, reason: "WhatsApp extension is inactive" });
+      return;
     }
     const messages = parseWhatsAppWebhook(req.body);
     let accepted = 0;
@@ -426,6 +430,7 @@ export function createApp(db: Db, config: Config) {
 
   app.get("/api/whatsapp", async (_req, res) => {
     const [where, args] = scope(me(res));
+    const whatsappActive = await extensionActive(db, "whatsapp");
     const [messages, actions, caseSummary, actionSummary] = await Promise.all([
       rows<{ message_id: string; from_phone: string; sender_name: string; body: string; case_id: number | null;
         received_at: string; case_status: string | null; floor: string | null }>(db,
@@ -452,6 +457,7 @@ export function createApp(db: Db, config: Config) {
       status: {
         webhookPath: "/api/webhooks/whatsapp",
         webhookUrl: `${base}/api/webhooks/whatsapp`,
+        extensionActive: whatsappActive,
         verifyTokenConfigured: Boolean(config.WHATSAPP_VERIFY_TOKEN),
         appSecretConfigured: Boolean(config.WHATSAPP_APP_SECRET),
         accessTokenConfigured: Boolean(config.WHATSAPP_TOKEN),
@@ -480,6 +486,7 @@ export function createApp(db: Db, config: Config) {
   app.post("/api/whatsapp/simulate", async (req, res) => {
     const u = me(res);
     if (u.role === "staff") throw new Problem("only an admin or approver can simulate a WhatsApp report", 403);
+    if (!(await extensionActive(db, "whatsapp"))) throw new Problem("WhatsApp extension is inactive in Settings → Integrations", 403);
     const body = z.object({
       from: z.string().trim().min(5).max(30).regex(/^\+?[0-9][0-9 ()-]{4,29}$/, "enter a phone number"),
       name: z.string().trim().max(80).default(""),

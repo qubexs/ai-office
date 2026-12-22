@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { Config } from "./config.js";
 import { exec, rows, type Conn } from "./db.js";
+import { extensionActive } from "./extensions.js";
 import type { Kind } from "./office.js";
 import type { Payload } from "./rules.js";
 
@@ -52,6 +53,9 @@ async function outlookDraft(c: Config, p: Payload) {
  * for the server process (which owns the linked browser) to send.
  */
 async function whatsappSend(c: Config, p: Payload, db: Conn | undefined, actionId: number) {
+  if (db && !(await extensionActive(db, "whatsapp"))) {
+    throw new Error("WhatsApp extension is inactive in Settings → Integrations");
+  }
   const recipient = (p.to ?? "").trim();
   if (c.WHATSAPP_TOKEN && c.WHATSAPP_PHONE_NUMBER_ID) {
     if (recipient.includes("@lid")) {

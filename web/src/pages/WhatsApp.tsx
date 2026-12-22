@@ -81,8 +81,8 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   if (!data) return <p>Loading social media…</p>;
 
   const st = data.status, s = data.summary;
-  const ready = st.verifyTokenConfigured && st.appSecretConfigured;
-  const canSimulate = me.role !== "staff";
+  const ready = st.extensionActive && st.verifyTokenConfigured && st.appSecretConfigured;
+  const canSimulate = me.role !== "staff" && st.extensionActive;
 
   async function simulate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -187,6 +187,12 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "whatsapp" && (
         <>
+          {!st.extensionActive && (
+            <section className="card" style={{ marginBottom: "20px", borderColor: "#e5a3a3", background: "#fff6f6" }}>
+              <p className="error"><strong>WhatsApp extension is inactive.</strong> Incoming webhooks, simulated reports, QR login and replies are paused. Enable the WhatsApp extension in <a href="#settings/integrations">Settings → Integrations</a> to activate it.</p>
+            </section>
+          )}
+
           {/* Top Infographic / Report Status Bar */}
           <section className="card kpi-card-section" style={{ marginBottom: "20px" }}>
             <div className="card-head">
