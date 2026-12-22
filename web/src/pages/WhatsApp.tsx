@@ -421,7 +421,74 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
             </div>
             <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
           </section>
-          <ExtensionConnect extKey="telegram" label="Telegram" report={report} fallback={<TelegramQRLogin report={report} />} />
+
+          <div style={{ display: "grid", gridTemplateColumns: sidebarOpen ? "minmax(0, 1.8fr) minmax(320px, 1fr)" : "minmax(0, 1fr)", gap: "20px", alignItems: "start", marginTop: "20px" }}>
+            <div style={{ display: "grid", gap: "16px" }}>
+              <section className="card table" style={{ margin: 0, padding: "16px" }}>
+                <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
+                  <h3>Incoming Telegram messages &amp; reports</h3>
+                  <span className="muted">{filteredMessages.length} shown</span>
+                </div>
+                {filteredMessages.length ? (
+                  <table style={{ width: "100%" }}>
+                    <thead><tr><th>Received</th><th>Sender</th><th>Message</th><th>Case</th><th>Location</th></tr></thead>
+                    <tbody>
+                      {filteredMessages.map((m) => (
+                        <tr key={m.messageId}>
+                          <td>{when(m.at)}</td>
+                          <td><strong>{m.name || m.from}</strong><small>{m.from}</small></td>
+                          <td className="message-cell">{m.body}</td>
+                          <td>{m.caseId ? <><strong>Case #{m.caseId}</strong><small><Pill tone={TONE[m.caseStatus ?? ""] ?? "idle"}>{sentence(m.caseStatus ?? "unknown")}</Pill></small></> : "—"}</td>
+                          <td>{m.floor ? sentence(m.floor) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <Empty title="No incoming Telegram messages yet">Telegram messages and bot reports will appear here when received.</Empty>}
+              </section>
+
+              <section className="card table" style={{ margin: 0, padding: "16px" }}>
+                <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
+                  <h3>Recent Telegram agent actions</h3>
+                  <span className="muted">{filteredActions.length} shown</span>
+                </div>
+                {filteredActions.length ? (
+                  <table style={{ width: "100%" }}>
+                    <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
+                    <tbody>
+                      {filteredActions.map((a) => (
+                        <tr key={a.id}>
+                          <td><strong>Case #{a.caseId}</strong></td>
+                          <td>{sentence(a.agent)}</td>
+                          <td>{sentence(a.kind)}</td>
+                          <td><Pill tone={TONE[a.status] ?? "idle"}>{sentence(a.status)}</Pill>{a.note && <small>{a.note}</small>}</td>
+                          <td className="message-cell">{a.preview}{a.to && <small>To: {a.to}</small>}</td>
+                          <td>{when(a.at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <Empty title="No Telegram agent actions yet" />}
+              </section>
+            </div>
+
+            <div style={{ display: "grid", gap: "16px" }}>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} style={{ background: "#e6ebff", color: "#2038a8", border: "1px solid #b3c2ff", padding: "0.3rem 0.8rem", borderRadius: "6px", fontSize: "0.85rem", fontWeight: 500 }}>
+                  {sidebarOpen ? "« Hide Control Sidebar" : "Show Control Sidebar »"}
+                </button>
+              </div>
+              {sidebarOpen && (
+                <>
+                  <ExtensionConnect extKey="telegram" label="Telegram" report={report} />
+                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                    <h4 style={{ marginBottom: "10px" }}>Telegram Bot API fallback</h4>
+                    <TelegramQRLogin report={report} />
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </>
       )}
 
