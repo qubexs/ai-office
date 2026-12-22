@@ -62,6 +62,7 @@ function MediumSetup({ preset, report, done }: { preset: SocialPreset; report: R
 
 export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; report: Report }) {
   const [data, load] = useData<WhatsAppData>("/whatsapp", report);
+  const [telegramData, loadTelegram] = useData<WhatsAppData>("/telegram", report);
   const [channels, reloadChannels] = useList<AdminChannel>("/social-channels", report);
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<string>("whatsapp");
@@ -84,6 +85,9 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
   const st = data.status, s = data.summary;
   const ready = st.extensionActive && st.verifyTokenConfigured && st.appSecretConfigured;
   const canSimulate = me.role !== "staff" && st.extensionActive;
+
+  // Telegram state
+  const tData = telegramData ?? { status: { extensionActive: true }, summary: { total: 0, queued: 0, running: 0, done: 0, failed: 0, waitingApproval: 0, problems: 0, repliesSent: 0 }, messages: [], actions: [] };
 
   async function simulate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,6 +153,13 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
     return matchSearch && matchStatus;
   });
 
+  const telegramFilteredActions = (tData.actions ?? []).filter((a) => {
+    const q = actionSearch.trim().toLowerCase();
+    const matchSearch = !q || a.agent.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q) || (a.preview ?? "").toLowerCase().includes(q) || String(a.caseId).includes(q);
+    const matchStatus = actionStatusFilter === "all" || a.status === actionStatusFilter;
+    return matchSearch && matchStatus;
+  });
+
   const msgTotalPages = Math.max(1, Math.ceil(filteredMessages.length / msgPageSize));
   const safeMsgPage = Math.min(msgPage, msgTotalPages);
   const msgStartIndex = (safeMsgPage - 1) * msgPageSize;
@@ -165,7 +176,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         <span className="live-dot" />
         <strong>Social media relationship hub is live</strong>
         <small>Refreshes every 5 seconds · WhatsApp, Telegram, Discord, Threads, X, LinkedIn and every connected social platform</small>
-        <button type="button" onClick={() => void load()}>Refresh now</button>
+        <button type="button" onClick={() => { void load(); void loadTelegram(); }}>Refresh now</button>
       </div>
 
       <div className="sm-tabs" role="tablist" aria-label="Social media platforms">
@@ -426,37 +437,14 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
             <div style={{ display: "grid", gap: "16px" }}>
               <section className="card table" style={{ margin: 0, padding: "16px" }}>
                 <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
-                  <h3>Incoming Telegram messages &amp; reports</h3>
-                  <span className="muted">{filteredMessages.length} shown</span>
-                </div>
-                {filteredMessages.length ? (
-                  <table style={{ width: "100%" }}>
-                    <thead><tr><th>Received</th><th>Sender</th><th>Message</th><th>Case</th><th>Location</th></tr></thead>
-                    <tbody>
-                      {filteredMessages.map((m) => (
-                        <tr key={m.messageId}>
-                          <td>{when(m.at)}</td>
-                          <td><strong>{m.name || m.from}</strong><small>{m.from}</small></td>
-                          <td className="message-cell">{m.body}</td>
-                          <td>{m.caseId ? <><strong>Case #{m.caseId}</strong><small><Pill tone={TONE[m.caseStatus ?? ""] ?? "idle"}>{sentence(m.caseStatus ?? "unknown")}</Pill></small></> : "—"}</td>
-                          <td>{m.floor ? sentence(m.floor) : "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : <Empty title="No incoming Telegram messages yet">Telegram messages and bot reports will appear here when received.</Empty>}
-              </section>
-
-              <section className="card table" style={{ margin: 0, padding: "16px" }}>
-                <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
                   <h3>Recent Telegram agent actions</h3>
-                  <span className="muted">{filteredActions.length} shown</span>
+                  <span className="muted">{telegramFilteredActions.length} shown</span>
                 </div>
-                {filteredActions.length ? (
+                {telegramFilteredActions.length ? (
                   <table style={{ width: "100%" }}>
                     <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
                     <tbody>
-                      {filteredActions.map((a) => (
+                      {telegramFilteredActions.map((a) => (
                         <tr key={a.id}>
                           <td><strong>Case #{a.caseId}</strong></td>
                           <td>{sentence(a.agent)}</td>
@@ -468,7 +456,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
                       ))}
                     </tbody>
                   </table>
-                ) : <Empty title="No Telegram agent actions yet" />}
+                ) : <Empty title="No Telegram agent actions yet">Telegram messages and bot actions will appear here when assigned or received.</Empty>}
               </section>
             </div>
 
@@ -481,7 +469,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
               {sidebarOpen && (
                 <>
                   <ExtensionConnect extKey="telegram" label="Telegram" report={report} />
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)", marginTop: "12px" }}>
                     <h4 style={{ marginBottom: "10px" }}>Telegram Bot API fallback</h4>
                     <TelegramQRLogin report={report} />
                   </div>
@@ -556,7 +544,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
               <Pill tone="info">Web QR first · LinkedIn API fallback</Pill>
             </div>
             <p className="hint">Link your LinkedIn account with the web-app QR session in the background extension service. If web QR is unavailable, OAuth / access token fallback still works.</p>
-            <div className="status-line" style={{ margin: "14px 0" }}>
+            <div className="status-line" style={{ neon: "true" } as any}>
               <span>LinkedIn session</span>
               <strong>Web QR session or access token / OAuth client fallback</strong>
               <small>Allows <code>post_linkedin</code> actions to publish updates</small>
@@ -611,18 +599,18 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
           onSubmit={async (f) => {
             await api("/social-channels", {
               key: String(f.get("key") ?? "").trim().toLowerCase(),
-              label: f.get("label"),
-              endpoint: f.get("endpoint"),
-              token: f.get("token"),
+              label: String(f.get("label") ?? "").trim(),
+              endpoint: String(f.get("endpoint") ?? "").trim(),
+              token: String(f.get("token") ?? "").trim(),
               active: true,
             });
-            void reloadChannels();
+            setAddingChannel(false);
+            await reloadChannels();
           }}>
-          <label>Medium Key<input name="key" maxLength={40} required autoFocus placeholder="linkedin or x or instagram" /></label>
-          <label>Display Name<input name="label" maxLength={80} required placeholder="LinkedIn Page" /></label>
-          <label>POST Endpoint URL<input name="endpoint" maxLength={500} placeholder="https://api.example.com/post" /></label>
-          <label>Bearer Token<input name="token" type="password" maxLength={4000} placeholder="Optional API token" /></label>
-          <p className="hint">Instantly adds a new tab in your Social Media hub and enables agents to publish content there.</p>
+          <label>Platform key<input name="key" placeholder="e.g. mastodon, discord, custom" required maxLength={40} /></label>
+          <label>Display name<input name="label" placeholder="Mastodon / Custom Channel" required maxLength={80} /></label>
+          <label>Webhook / API endpoint<input name="endpoint" placeholder="https://api.example.com/webhook" maxLength={500} /></label>
+          <label>Bearer token / secret<input name="token" type="password" placeholder="API token or secret" maxLength={4000} /></label>
         </Modal>
       )}
     </>

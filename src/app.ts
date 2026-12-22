@@ -22,6 +22,7 @@ import { authRoutes } from "./sso.js";
 import { ingestWhatsAppMessage, parseWhatsAppWebhook, verifyWhatsAppSignature } from "./whatsapp.js";
 import { createWhatsAppExtensionRouter } from "./whatsappExtension.js";
 import { createTelegramExtensionRouter } from "./telegramExtension.js";
+import { createTelegramExtensionApiRouter } from "./telegramApi.js";
 import { createDiscordExtensionRouter } from "./discordExtension.js";
 import { createThreadsExtensionRouter } from "./threadsExtension.js";
 import { createXExtensionRouter } from "./xExtension.js";
@@ -566,6 +567,7 @@ export function createApp(db: Db, config: Config) {
     // dedicated background extension service (src/extensionService.ts).
     app.use("/api/whatsapp-ext", createWhatsAppExtensionRouter(db, config));
     app.use("/api/telegram-ext", createTelegramExtensionRouter(db, config));
+    app.use("/api/telegram", createTelegramExtensionApiRouter(db, config));
     app.use("/api/discord-ext", createDiscordExtensionRouter(db, config));
     app.use("/api/threads-ext", createThreadsExtensionRouter(db, config));
     app.use("/api/x-ext", createXExtensionRouter(db, config));
@@ -573,7 +575,7 @@ export function createApp(db: Db, config: Config) {
     app.use("/api/web-ext", createWebExtensionRouter(db, config));
   } else {
     for (const prefix of [
-      "/api/whatsapp-ext", "/api/telegram-ext", "/api/discord-ext",
+      "/api/whatsapp-ext", "/api/telegram-ext", "/api/telegram", "/api/discord-ext",
       "/api/threads-ext", "/api/x-ext", "/api/linkedin-ext", "/api/web-ext",
     ]) {
       app.use(prefix, (req, res) => {
