@@ -60,6 +60,171 @@ function MediumSetup({ preset, report, done }: { preset: SocialPreset; report: R
   );
 }
 
+function SocialPlatformLayout({
+  title,
+  subtitle,
+  hint,
+  sessionInfo,
+  extKey,
+  report,
+  fallback,
+  actions,
+  sidebarOpen,
+  setSidebarOpen,
+  summary,
+}: {
+  title: string;
+  subtitle: string;
+  hint: string;
+  sessionInfo: string;
+  extKey: string;
+  report: Report;
+  fallback: React.ReactNode;
+  actions: any[];
+  sidebarOpen: boolean;
+  setSidebarOpen: (v: boolean) => void;
+  summary: { total: number; queued: number; running: number; done: number; waitingApproval: number; problems: number; repliesSent: number };
+}) {
+  const [actionSearch, setActionSearch] = useState("");
+  const [actionStatusFilter, setActionStatusFilter] = useState("all");
+  const [actionPageSize, setActionPageSize] = useState(10);
+  const [actionPage, setActionPage] = useState(1);
+
+  const filteredActions = actions.filter((a) => {
+    const q = actionSearch.trim().toLowerCase();
+    const matchSearch = !q || a.agent.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q) || (a.preview ?? "").toLowerCase().includes(q) || String(a.caseId).includes(q);
+    const matchStatus = actionStatusFilter === "all" || a.status === actionStatusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const actionTotalPages = Math.max(1, Math.ceil(filteredActions.length / actionPageSize));
+  const safeActionPage = Math.min(actionPage, actionTotalPages);
+  const actionStartIndex = (safeActionPage - 1) * actionPageSize;
+  const pagedActions = filteredActions.slice(actionStartIndex, actionStartIndex + actionPageSize);
+
+  return (
+    <>
+      {/* Top Infographic / Report Status Bar */}
+      <section className="card kpi-card-section" style={{ marginBottom: "20px" }}>
+        <div className="card-head">
+          <h3>Realtime {title} Report Status Infographic</h3>
+          <span className="muted">Live overview of incoming reports and AI handling</span>
+        </div>
+        <div className="whatsapp-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "12px", marginTop: "12px" }}>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Total</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{summary.total}</strong>
+          </div>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Queued</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{summary.queued}</strong>
+          </div>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Running</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{summary.running}</strong>
+          </div>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Done</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#0c6446" }}>{summary.done}</strong>
+          </div>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Waiting Approval</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#7d4b00" }}>{summary.waitingApproval}</strong>
+          </div>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Replies Sent</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#2038a8" }}>{summary.repliesSent}</strong>
+          </div>
+          <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+            <span>Problems / Failed</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#9d2019" }}>{summary.problems}</strong>
+          </div>
+        </div>
+      </section>
+
+      <div style={{ display: "grid", gridTemplateColumns: sidebarOpen ? "minmax(0, 1.8fr) minmax(320px, 1fr)" : "minmax(0, 1fr)", gap: "20px", alignItems: "start" }}>
+        <div style={{ display: "grid", gap: "16px" }}>
+          <section className="card table" style={{ margin: 0, padding: "16px" }}>
+            <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
+              <h3>Recent {title} agent actions</h3>
+              <span className="muted">{filteredActions.length} shown</span>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "10px", marginBottom: "14px" }}>
+              <input type="text" placeholder="Search by agent, case # or preview text…" value={actionSearch} onChange={(e) => { setActionSearch(e.target.value); setActionPage(1); }} />
+              <select value={actionStatusFilter} onChange={(e) => { setActionStatusFilter(e.target.value); setActionPage(1); }}>
+                <option value="all">All Statuses</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="done">Done</option>
+                <option value="failed">Failed</option>
+                <option value="blocked">Blocked</option>
+              </select>
+              <select value={actionPageSize} onChange={(e) => { setActionPageSize(Number(e.target.value)); setActionPage(1); }}>
+                <option value={10}>10 per page</option>
+                <option value={25}>25 per page</option>
+                <option value={50}>50 per page</option>
+              </select>
+            </div>
+
+            {pagedActions.length ? (
+              <table style={{ width: "100%" }}>
+                <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
+                <tbody>
+                  {pagedActions.map((a) => (
+                    <tr key={a.id}>
+                      <td><strong>Case #{a.caseId}</strong></td>
+                      <td>{sentence(a.agent)}</td>
+                      <td>{sentence(a.kind)}</td>
+                      <td><Pill tone={TONE[a.status] ?? "idle"}>{sentence(a.status)}</Pill>{a.note && <small>{a.note}</small>}</td>
+                      <td className="message-cell">{a.preview}{a.to && <small>To: {a.to}</small>}</td>
+                      <td>{when(a.at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <Empty title={`No ${title} agent actions yet`} />}
+            {filteredActions.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+                <span className="muted">
+                  Showing {actionStartIndex + 1}–{Math.min(actionStartIndex + actionPageSize, filteredActions.length)} of {filteredActions.length} actions
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <button type="button" disabled={safeActionPage <= 1} onClick={() => setActionPage(safeActionPage - 1)}>« Previous</button>
+                  <span className="muted" style={{ padding: "0 6px" }}>Page {safeActionPage} of {actionTotalPages}</span>
+                  <button type="button" disabled={safeActionPage >= actionTotalPages} onClick={() => setActionPage(safeActionPage + 1)}>Next »</button>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div style={{ display: "grid", gap: "16px" }}>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} style={{ background: "#e6ebff", color: "#2038a8", border: "1px solid #b3c2ff", padding: "0.3rem 0.8rem", borderRadius: "6px", fontSize: "0.85rem", fontWeight: 500 }}>
+              {sidebarOpen ? "« Hide Control Sidebar" : "Show Control Sidebar »"}
+            </button>
+          </div>
+          {sidebarOpen && (
+            <>
+              <section className="card" style={{ margin: 0 }}>
+                <div className="card-head">
+                  <h3>{title} media relationship</h3>
+                  <Pill tone="info">{subtitle}</Pill>
+                </div>
+                <p className="hint">{hint}</p>
+                <div className="status-line" style={{ margin: "14px 0" }}>
+                  <span>{title} session</span>
+                  <strong>{sessionInfo}</strong>
+                </div>
+              </section>
+
+              <ExtensionConnect extKey={extKey} label={title} report={report} />
+              <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                <h4 style={{ marginBottom: "10px" }}>{title} API fallback</h4>
+                {fallback}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; report: Report }) {
   const [data, load] = useData<WhatsAppData>("/whatsapp", report);
   const [telegramData, loadTelegram] = useData<WhatsAppData>("/telegram", report);
@@ -418,171 +583,83 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
       )}
 
       {activeTab === "telegram" && (
-        <>
-          {/* Top Infographic / Report Status Bar */}
-          <section className="card kpi-card-section" style={{ marginBottom: "20px" }}>
-            <div className="card-head">
-              <h3>Realtime Telegram Report Status Infographic</h3>
-              <span className="muted">Live overview of incoming reports and AI handling</span>
-            </div>
-            <div className="whatsapp-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "12px", marginTop: "12px" }}>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Total</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{tData.summary.total}</strong>
-              </div>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Queued</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{tData.summary.queued}</strong>
-              </div>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Running</span><strong style={{ fontSize: "1.4rem", display: "block" }}>{tData.summary.running}</strong>
-              </div>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Done</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#0c6446" }}>{tData.summary.done}</strong>
-              </div>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Waiting Approval</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#7d4b00" }}>{tData.summary.waitingApproval}</strong>
-              </div>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Replies Sent</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#2038a8" }}>{tData.summary.repliesSent}</strong>
-              </div>
-              <div className="kpi-box" style={{ background: "#f8f9fc", padding: "12px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <span>Problems / Failed</span><strong style={{ fontSize: "1.4rem", display: "block", color: "#9d2019" }}>{tData.summary.problems}</strong>
-              </div>
-            </div>
-          </section>
-
-          <div style={{ display: "grid", gridTemplateColumns: sidebarOpen ? "minmax(0, 1.8fr) minmax(320px, 1fr)" : "minmax(0, 1fr)", gap: "20px", alignItems: "start" }}>
-            <div style={{ display: "grid", gap: "16px" }}>
-              <section className="card table" style={{ margin: 0, padding: "16px" }}>
-                <div className="report-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", padding: 0 }}>
-                  <h3>Recent Telegram agent actions</h3>
-                  <span className="muted">{telegramFilteredActions.length} shown</span>
-                </div>
-                {telegramFilteredActions.length ? (
-                  <table style={{ width: "100%" }}>
-                    <thead><tr><th>Case</th><th>Agent</th><th>Action</th><th>Status</th><th>Draft / recipient</th><th>Updated</th></tr></thead>
-                    <tbody>
-                      {telegramFilteredActions.map((a) => (
-                        <tr key={a.id}>
-                          <td><strong>Case #{a.caseId}</strong></td>
-                          <td>{sentence(a.agent)}</td>
-                          <td>{sentence(a.kind)}</td>
-                          <td><Pill tone={TONE[a.status] ?? "idle"}>{sentence(a.status)}</Pill>{a.note && <small>{a.note}</small>}</td>
-                          <td className="message-cell">{a.preview}{a.to && <small>To: {a.to}</small>}</td>
-                          <td>{when(a.at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : <Empty title="No Telegram agent actions yet">Telegram messages and bot actions will appear here when assigned or received.</Empty>}
-              </section>
-            </div>
-
-            <div style={{ display: "grid", gap: "16px" }}>
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} style={{ background: "#e6ebff", color: "#2038a8", border: "1px solid #b3c2ff", padding: "0.3rem 0.8rem", borderRadius: "6px", fontSize: "0.85rem", fontWeight: 500 }}>
-                  {sidebarOpen ? "« Hide Control Sidebar" : "Show Control Sidebar »"}
-                </button>
-              </div>
-              {sidebarOpen && (
-                <>
-                  <section className="card" style={{ margin: 0 }}>
-                    <div className="card-head">
-                      <h3>Telegram media relationship</h3>
-                      <Pill tone="info">Web QR first · Bot API fallback</Pill>
-                    </div>
-                    <p className="hint">Link your Telegram account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the bot API fallback still works.</p>
-                    <div className="status-line" style={{ margin: "14px 0" }}>
-                      <span>Telegram session</span>
-                      <strong>Web QR session or <code>TELEGRAM_BOT_TOKEN</code> fallback</strong>
-                      <small>Allows <code>send_telegram</code> tasks with chat ids or <code>@channels</code></small>
-                    </div>
-                    <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Telegram message</strong> assigned to your hired Telegram media agent.</p>
-                  </section>
-
-                  <ExtensionConnect extKey="telegram" label="Telegram" report={report} />
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                    <h4 style={{ marginBottom: "10px" }}>Telegram Bot API fallback</h4>
-                    <TelegramQRLogin report={report} />
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </>
+        <SocialPlatformLayout
+          title="Telegram"
+          subtitle="Web QR first · Bot API fallback"
+          hint="Link your Telegram account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the bot API fallback still works."
+          sessionInfo="Web QR session or TELEGRAM_BOT_TOKEN fallback (allows send_telegram tasks)"
+          extKey="telegram"
+          report={report}
+          fallback={<TelegramQRLogin report={report} />}
+          actions={tData.actions}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={tData.summary}
+        />
       )}
 
       {activeTab === "discord" && (
-        <>
-          <section className="card">
-            <div className="card-head">
-              <h3>Discord media relationship</h3>
-              <Pill tone="info">Web QR first · Bot API fallback</Pill>
-            </div>
-            <p className="hint">Link your Discord account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the Discord bot API fallback still works.</p>
-            <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>Discord session</span>
-              <strong>Web QR session or <code>DISCORD_BOT_TOKEN</code> fallback</strong>
-              <small>Allows <code>send_discord</code> tasks with numeric channel IDs</small>
-            </div>
-            <p className="hint">To assign work, go to <strong>Building</strong>, open a project, and add a task with type <strong>Send a Discord message</strong> assigned to your hired Discord media agent.</p>
-          </section>
-          <ExtensionConnect extKey="discord" label="Discord" report={report} fallback={<DiscordQRLogin report={report} />} />
-        </>
+        <SocialPlatformLayout
+          title="Discord"
+          subtitle="Web QR first · Bot API fallback"
+          hint="Link your Discord account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the Discord bot API fallback still works."
+          sessionInfo="Web QR session or DISCORD_BOT_TOKEN fallback (allows send_discord tasks)"
+          extKey="discord"
+          report={report}
+          fallback={<DiscordQRLogin report={report} />}
+          actions={data.actions.filter(a => a.kind === 'send_discord' || a.kind.includes('discord'))}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={s}
+        />
       )}
 
       {activeTab === "threads" && (
-        <>
-          <section className="card">
-            <div className="card-head">
-              <h3>Threads media relationship</h3>
-              <Pill tone="info">Web QR first · Threads API fallback</Pill>
-            </div>
-            <p className="hint">Link your Threads account with the web-app QR session in the background extension service. If web QR is unavailable, the Threads API fallback still works.</p>
-            <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>Threads session</span>
-              <strong>Web QR session or Threads user ID &amp; access token fallback</strong>
-              <small>Allows <code>post_threads</code> actions to publish text threads up to 500 characters</small>
-            </div>
-            <p className="hint">To publish, assign a task with type <strong>Post to Threads</strong> to your Threads media relationship agent and approve the generated draft.</p>
-          </section>
-          <ExtensionConnect extKey="threads" label="Threads" report={report} fallback={<ThreadsQRLogin report={report} />} />
-        </>
+        <SocialPlatformLayout
+          title="Threads"
+          subtitle="Web QR first · Threads API fallback"
+          hint="Link your Threads account with the web-app QR session in the background extension service. If web QR is unavailable, the Threads API fallback still works."
+          sessionInfo="Web QR session or Threads user ID & access token fallback"
+          extKey="threads"
+          report={report}
+          fallback={<ThreadsQRLogin report={report} />}
+          actions={data.actions.filter(a => a.kind === 'post_threads' || a.kind.includes('threads'))}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={s}
+        />
       )}
 
       {activeTab === "x" && (
-        <>
-          <section className="card">
-            <div className="card-head">
-              <h3>X / Twitter media relationship</h3>
-              <Pill tone="info">Web QR first · X API fallback</Pill>
-            </div>
-            <p className="hint">Link your X account with the web-app QR session in the background extension service. If web QR is unavailable, X API v2 / OAuth fallback still works.</p>
-            <div className="status-line" style={{ margin: "14px 0" }}>
-              <span>X session</span>
-              <strong>Web QR session or bearer token / OAuth client fallback</strong>
-              <small>Allows <code>post_x</code> actions to publish tweets</small>
-            </div>
-          </section>
-          <ExtensionConnect extKey="x" label="X / Twitter" report={report} fallback={<XQRLogin report={report} />} />
-        </>
+        <SocialPlatformLayout
+          title="X / Twitter"
+          subtitle="Web QR first · X API fallback"
+          hint="Link your X account with the web-app QR session in the background extension service. If web QR is unavailable, X API v2 / OAuth fallback still works."
+          sessionInfo="Web QR session or bearer token / OAuth client fallback"
+          extKey="x"
+          report={report}
+          fallback={<XQRLogin report={report} />}
+          actions={data.actions.filter(a => a.kind === 'post_x' || a.kind.includes('x'))}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={s}
+        />
       )}
 
       {activeTab === "linkedin" && (
-        <>
-          <section className="card">
-            <div className="card-head">
-              <h3>LinkedIn professional updates</h3>
-              <Pill tone="info">Web QR first · LinkedIn API fallback</Pill>
-            </div>
-            <p className="hint">Link your LinkedIn account with the web-app QR session in the background extension service. If web QR is unavailable, OAuth / access token fallback still works.</p>
-            <div className="status-line" style={{ neon: "true" } as any}>
-              <span>LinkedIn session</span>
-              <strong>Web QR session or access token / OAuth client fallback</strong>
-              <small>Allows <code>post_linkedin</code> actions to publish updates</small>
-            </div>
-          </section>
-          <ExtensionConnect extKey="linkedin" label="LinkedIn" report={report} fallback={<LinkedInQRLogin report={report} />} />
-        </>
+        <SocialPlatformLayout
+          title="LinkedIn"
+          subtitle="Web QR first · LinkedIn API fallback"
+          hint="Link your LinkedIn account with the web-app QR session in the background extension service. If web QR is unavailable, OAuth / access token fallback still works."
+          sessionInfo="Web QR session or access token / OAuth client fallback"
+          extKey="linkedin"
+          report={report}
+          fallback={<LinkedInQRLogin report={report} />}
+          actions={data.actions.filter(a => a.kind === 'post_linkedin' || a.kind.includes('linkedin'))}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={s}
+        />
       )}
 
       {activeChannel && (
