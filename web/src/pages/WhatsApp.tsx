@@ -662,44 +662,56 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
         />
       )}
 
-      {activeChannel && (
-        <section className="card">
-          <div className="card-head">
-            <h3>{activeChannel.label}</h3>
-            <Pill tone={activeChannel.active ? "ok" : "warn"}>{activeChannel.active ? "Active" : "Inactive"}</Pill>
-          </div>
-          <div className="endpoint-box" style={{ margin: "12px 0" }}>
-            <span>Publishing Endpoint URL</span>
-            <code>{activeChannel.endpoint || "Not configured"}</code>
-            <small>Key: <code>{activeChannel.key}</code> · {activeChannel.tokenSet ? "Bearer token saved" : "No token set"}</small>
-          </div>
-          {tested[activeChannel.id] && (
-            <p className={tested[activeChannel.id].ok ? "ok-text" : "error"} style={{ margin: "8px 0" }}>{tested[activeChannel.id].text}</p>
-          )}
-          <div className="row" style={{ marginTop: "12px" }}>
-            <button className="primary" onClick={() => void testChannel(activeChannel)}>Test connection</button>
-            {me.role === "admin" && <button onClick={() => { location.hash = "settings"; }}>Edit in Settings</button>}
-          </div>
-          <p className="hint" style={{ marginTop: "14px" }}>Agents can publish approved posts to this {activeChannel.label} channel by picking recipient <code>{activeChannel.key}</code> when assigned tasks.</p>
-        </section>
-      )}
-
-      {!activeChannel && activePreset && me.role === "admin" && ["facebook", "instagram", "tiktok"].includes(activePreset.key) && (
-        <ExtensionConnect
+      {activePreset && ["instagram", "tiktok", "facebook", "blog", "youtube"].includes(activePreset.key) && (
+        <SocialPlatformLayout
+          title={activePreset.label}
+          subtitle="Web QR first · API / Webhook fallback"
+          hint={`Link your ${activePreset.label} account with the web-app QR session in the background extension service or configure the endpoint below.`}
+          sessionInfo="Web QR session or custom webhook / API endpoint fallback"
           extKey={activePreset.key}
-          label={activePreset.label}
           report={report}
-          fallback={<MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />}
+          actions={data.actions.filter(a => a.kind.includes(activePreset.key) || a.preview.toLowerCase().includes(activePreset.key))}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={s}
+          fallback={
+            activeChannel ? (
+              <div>
+                <p className="ok-text" style={{ marginBottom: "10px" }}>Configured: <code>{activeChannel.endpoint || activeChannel.key}</code></p>
+                <button className="primary" onClick={() => void testChannel(activeChannel)}>Test connection</button>
+              </div>
+            ) : me.role === "admin" ? (
+              <MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />
+            ) : (
+              <p className="hint">Ask an administrator to connect {activePreset.label} in Settings.</p>
+            )
+          }
         />
       )}
-      {!activeChannel && activePreset && me.role === "admin" && !["facebook", "instagram", "tiktok"].includes(activePreset.key) && (
-        <MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />
+
+      {activeChannel && !SOCIAL_PRESETS.some(p => p.key === activeTab) && (
+        <SocialPlatformLayout
+          title={activeChannel.label}
+          subtitle="Custom Channel · Webhook / API"
+          hint={`Publishing endpoint connected for ${activeChannel.label}.`}
+          sessionInfo={`Endpoint: ${activeChannel.endpoint || "Not configured"}`}
+          extKey={activeChannel.key}
+          report={report}
+          actions={data.actions.filter(a => a.kind.includes(activeChannel.key))}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          summary={s}
+          fallback={
+            <div>
+              <p className="ok-text" style={{ marginBottom: "10px" }}>{activeChannel.tokenSet ? "Bearer token saved" : "No token set"}</p>
+              <button className="primary" onClick={() => void testChannel(activeChannel)}>Test connection</button>
+            </div>
+          }
+        />
       )}
-      {!activeChannel && activePreset && me.role !== "admin" && (
-        <section className="card">
-          <div className="card-head"><h3>{activePreset.label}</h3><Pill tone="idle">Not configured yet</Pill></div>
-          <p className="hint">{activePreset.hint} Ask an administrator to connect {activePreset.label} in Settings → Social channels.</p>
-        </section>
+
+      {!activeChannel && activePreset && !["instagram", "tiktok", "facebook", "blog", "youtube"].includes(activePreset.key) && (
+        <MediumSetup preset={activePreset} report={report} done={() => { void reloadChannels(); }} />
       )}
 
       {addingChannel && (
