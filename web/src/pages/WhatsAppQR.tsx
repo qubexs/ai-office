@@ -94,7 +94,7 @@ export function WhatsAppQRLogin({ report }: { report: Report }) {
   return (
     <section className="card" style={{ marginTop: 16 }}>
       <div className="card-head">
-        <h3>WhatsApp QR login <small className="muted" style={{ fontWeight: 400 }}>· built-in extension</small></h3>
+        <h3>WhatsApp QR login <small className="muted" style={{ fontWeight: 400 }}>· dedicated background service</small></h3>
         <Pill tone={tone}>{STATUS_LABEL[status] ?? status}</Pill>
       </div>
       <p className="hint">

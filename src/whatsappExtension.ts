@@ -10,6 +10,35 @@ import { extensionActive } from "./extensions.js";
 import { ingestWhatsAppMessage } from "./whatsapp.js";
 
 /**
+ * Build candidate international numbers for WhatsApp's number lookup.
+ * A number already in international format is used as-is. A local number
+ * starting with 0 uses WHATSAPP_DEFAULT_COUNTRY_CODE or the cached country code
+ * when known; otherwise it tries 1-3 digit prefixes from the linked phone.
+ */
+export function whatsappPhoneCandidates(
+  rawDigits: string,
+  linkedPhone: string,
+  envCountryCode = "",
+  cachedCountryCode = "",
+): string[] {
+  const digits = rawDigits.replace(/[^0-9]/g, "");
+  if (!digits) return [];
+  if (!digits.startsWith("0")) return [digits];
+  const local = digits.replace(/^0+/, "");
+  if (!local) return [];
+  const envCc = envCountryCode.replace(/[^0-9]/g, "");
+  const cc = envCc || cachedCountryCode.replace(/[^0-9]/g, "");
+  if (cc) return [cc + local];
+  const me = linkedPhone.replace(/[^0-9]/g, "");
+  const candidates: string[] = [];
+  for (const len of [2, 1, 3]) {
+    const prefix = me.slice(0, len);
+    if (prefix.length === len) candidates.push(prefix + local);
+  }
+  return candidates;
+}
+
+/**
  * WhatsApp Web (linked-device) QR session.
  * This only manages WhatsApp chats inside the Node process - it is completely
  * separate from the AI Office sign-in / session cookie.
@@ -23,6 +52,7 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
   let flushing = false;
   let reconnectTimer: NodeJS.Timeout | null = null;
   let initWatchdog: NodeJS.Timeout | null = null;
+  let inferredCountryCode = "";
   const sessionDir = join(process.cwd(), ".wwebjs_auth", "session-ai-office-whatsapp");
 
   function clearWatchdog() {
@@ -64,6 +94,53 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     }
   }
 
+  /**
+   * Resolve a phone number to the WhatsApp ID the linked account can actually
+   * send to. Local numbers (leading 0) are converted to international format
+   * using WHATSAPP_DEFAULT_COUNTRY_CODE or the country code of the linked phone.
+   * Bare @c.us IDs are verified through WhatsApp's number lookup so privacy/LID
+   * chats work instead of failing with a cryptic web-app error.
+   */
+  async function resolveRecipient(raw: string): Promise<{ target: string; digits: string }> {
+    const value = raw.trim();
+    if (!value) throw new Error("Recipient phone number is empty.");
+    // Saved JIDs (e.g. 60123@c.us or a privacy @lid) target the exact chat.
+    if (value.includes("@")) return { target: value, digits: value.replace(/[^0-9]/g, "") };
+    const digits = value.replace(/[^0-9]/g, "");
+    if (!digits) throw new Error("Recipient phone number is missing digits.");
+    if (!client) throw new Error("WhatsApp is not connected.");
+
+    const envCc = (process.env.WHATSAPP_DEFAULT_COUNTRY_CODE ?? "").replace(/[^0-9]/g, "");
+    const linked = String(client?.info?.wid?.user ?? "");
+    const candidates = whatsappPhoneCandidates(digits, linked, envCc, inferredCountryCode);
+    if (candidates.length === 0) throw new Error("Recipient phone number is missing digits.");
+
+    if (typeof client.getNumberId === "function") {
+      for (const candidate of candidates) {
+        try {
+          const id = await client.getNumberId(candidate);
+          if (!id) continue;
+          if (digits.startsWith("0") && !envCc && !inferredCountryCode) {
+            const local = digits.replace(/^0+/, "");
+            const ccLen = candidate.length - local.length;
+            if (ccLen > 0) inferredCountryCode = candidate.slice(0, ccLen);
+          }
+          const target = id._serialized ?? `${id.user ?? candidate}@${id.server ?? "c.us"}`;
+          return { target, digits: candidate };
+        } catch {
+          // try the next country-code candidate
+        }
+      }
+    } else {
+      return { target: `${digits}@c.us`, digits };
+    }
+
+    const hint = digits.startsWith("0")
+      ? "Use the full international format (for example 60123456789) or set WHATSAPP_DEFAULT_COUNTRY_CODE."
+      : "Check the number and country code.";
+    throw new Error(`Number ${value} is not on WhatsApp. ${hint}`);
+  }
+
   /** Send any messages queued by the worker's send_whatsapp action through the linked phone. */
   async function flushOutbox() {
     if (!db || flushing || clientStatus !== "connected" || !client) return;
@@ -73,12 +150,9 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
         "SELECT id,to_phone,body FROM whatsapp_outbox WHERE status='pending' ORDER BY id LIMIT 10");
       for (const item of pending) {
         try {
-          const digits = item.to_phone.replace(/[^0-9]/g, "");
-          if (!digits) throw new Error("recipient phone number is missing digits");
-          // A saved JID (phone@c.us or privacy@lid) targets the exact chat; a
-          // bare number becomes a normal phone chat.
-          const target = item.to_phone.includes("@") ? item.to_phone : `${digits}@c.us`;
-          const result = await client.sendMessage(target, item.body);
+          const resolved = await resolveRecipient(item.to_phone);
+          const result = await client.sendMessage(resolved.target, item.body);
+          if (!result) throw new Error(`WhatsApp did not create a message for ${resolved.digits || resolved.target}.`);
           const id = result?.id?._serialized ?? result?.id?.id ?? "sent";
           await exec(db, "UPDATE whatsapp_outbox SET status='sent', note=?, updated_at=datetime('now') WHERE id=?",
             [`whatsapp message ${id}`, item.id]);
@@ -447,6 +521,25 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     res.json({ ok: true, status: clientStatus });
   });
 
+  // Resolve a phone number to the WhatsApp chat that would be messaged,
+  // without sending anything. Useful for checking local/international format.
+  router.post("/resolve", async (req, res) => {
+    const { phone } = req.body ?? {};
+    if (typeof phone !== "string" || !phone.trim()) {
+      return void res.status(400).json({ error: "phone required" });
+    }
+    if (clientStatus !== "connected" || !client) {
+      return void res.status(400).json({ error: "WhatsApp is not connected yet. Scan QR first." });
+    }
+    try {
+      const resolved = await resolveRecipient(phone);
+      res.json({ ok: true, ...resolved });
+    } catch (e: any) {
+      console.error("[whatsapp] resolve failed:", e?.message ?? e);
+      res.status(400).json({ error: e?.message || "Could not resolve phone number" });
+    }
+  });
+
   router.post("/send", async (req, res) => {
     const { phone, message } = req.body ?? {};
     if (typeof phone !== "string" || typeof message !== "string" || !phone.trim() || !message.trim()) {
@@ -457,12 +550,14 @@ export function createWhatsAppExtensionRouter(db?: Db, config?: Config) {
     }
 
     try {
-      // Format phone number to WhatsApp ID format (e.g., 1234567890@c.us)
-      const formattedPhone = phone.includes("@c.us") ? phone : `${phone.replace(/[^0-9]/g, "")}@c.us`;
-      const response = await client.sendMessage(formattedPhone, message);
-      res.json({ ok: true, response });
+      const resolved = await resolveRecipient(phone);
+      const response = await client.sendMessage(resolved.target, message);
+      if (!response) throw new Error("WhatsApp did not create the message. The number may not be on WhatsApp.");
+      console.log(`[whatsapp] message sent to ${resolved.digits || resolved.target}`);
+      res.json({ ok: true, to: resolved.target, response });
     } catch (e: any) {
-      res.status(500).json({ error: e.message || "Failed to send message" });
+      console.error("[whatsapp] send failed:", e?.message ?? e);
+      res.status(500).json({ error: e?.message || "Failed to send message" });
     }
   });
 
