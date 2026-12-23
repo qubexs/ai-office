@@ -22,7 +22,7 @@ const schema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REFRESH_TOKEN: z.string().optional(),
-  MS_TENANT_ID: z.string().optional(),
+  MS_TENANT_ID: z.string().min(1, "MS_TENANT_ID is required for Microsoft sign-in").optional(),
   MS_CLIENT_ID: z.string().optional(),
   MS_CLIENT_SECRET: z.string().optional(),
   MS_REFRESH_TOKEN: z.string().optional(),
@@ -58,6 +58,7 @@ const schema = z.object({
   // Dedicated background Node service for social / messaging extension sessions.
   EXTENSION_SERVICE_PORT: z.coerce.number().int().min(1).max(65535).default(3100),
   EXTENSION_SERVICE_URL: z.string().optional(),
+  EXTENSION_SERVICE_SECRET: z.string().min(32).optional(),
   EXTENSION_SERVICE_AUTOSTART: z.enum(["yes", "no"]).default("yes"),
 });
 

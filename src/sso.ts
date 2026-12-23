@@ -105,7 +105,8 @@ function google(config: Config): Provider {
 }
 
 function microsoft(config: Config): Provider {
-  const tenant = config.MS_TENANT_ID || "common";
+  const tenant = config.MS_TENANT_ID;
+  if (!tenant) throw new Error("MS_TENANT_ID is required for Microsoft sign-in");
   const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0`;
   return {
     id: "microsoft", label: "Microsoft", kind: "oauth",
@@ -125,6 +126,9 @@ function microsoft(config: Config): Provider {
       if (tokens.access_token) {
         try { info = await bearer("https://graph.microsoft.com/oidc/userinfo", tokens.access_token); } catch { /* id_token is enough */ }
       }
+      const tokenTenant = text(claims.tid) ?? text(info.tid);
+      if (!tokenTenant || tokenTenant.toLowerCase() !== tenant.toLowerCase())
+        throw new Error("Microsoft account belongs to an unexpected tenant");
       return { email: emailOf(info, claims), name: text(info.name) ?? text(claims.name) };
     },
   };
@@ -153,6 +157,8 @@ function genericOidc(config: Config): Provider {
       let info: Record<string, unknown> = {};
       if (tokens.access_token && doc.userinfo_endpoint)
         try { info = await bearer(String(doc.userinfo_endpoint), tokens.access_token); } catch { /* id_token is enough */ }
+      const verified = info.email_verified ?? claims.email_verified;
+      if (verified !== true) throw new Error("OIDC email is not verified");
       return { email: emailOf(info, claims), name: text(info.name) ?? text(claims.name) };
     },
   };

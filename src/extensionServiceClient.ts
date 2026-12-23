@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -16,6 +17,7 @@ export function extensionServiceBaseUrl(config: Config): string {
 async function serviceHealthy(config: Config, timeoutMs = 1200): Promise<boolean> {
   try {
     const res = await fetch(`${extensionServiceBaseUrl(config)}/health`, {
+      headers: config.EXTENSION_SERVICE_SECRET ? { "x-extension-service-secret": config.EXTENSION_SERVICE_SECRET } : {},
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return false;
@@ -28,8 +30,18 @@ async function serviceHealthy(config: Config, timeoutMs = 1200): Promise<boolean
 
 let ensurePromise: Promise<boolean> | null = null;
 
+function ensureInternalSecret(config: Config): string {
+  const current = config.EXTENSION_SERVICE_SECRET;
+  if (current) return current;
+  const generated = randomBytes(32).toString("base64url");
+  (config as Config & { EXTENSION_SERVICE_SECRET: string }).EXTENSION_SERVICE_SECRET = generated;
+  process.env.EXTENSION_SERVICE_SECRET = generated;
+  return generated;
+}
+
 /** Make sure the background extension service is running, spawning it detached if needed. */
 export async function ensureExtensionService(config: Config): Promise<boolean> {
+  ensureInternalSecret(config);
   if (await serviceHealthy(config)) return true;
   if (config.NODE_ENV === "test" || config.EXTENSION_SERVICE_AUTOSTART !== "yes") return false;
   if (ensurePromise) return ensurePromise;
@@ -92,6 +104,7 @@ export async function proxyToExtensionService(req: Request, res: Response, confi
   const body: Buffer = (req as Request & { rawBody?: Buffer }).rawBody
     ?? (req.method === "GET" || req.method === "HEAD" ? Buffer.alloc(0) : Buffer.alloc(0));
   const headers: Record<string, string | string[] | undefined> = { ...req.headers };
+  if (config.EXTENSION_SERVICE_SECRET) headers["x-extension-service-secret"] = config.EXTENSION_SERVICE_SECRET;
   delete headers.host;
   delete headers.cookie;
   delete headers["content-length"];

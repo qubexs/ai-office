@@ -27,6 +27,7 @@ export function aiProviderRoutes(db: Db, config: Config) {
   const admin = (res: Response) => { if (me(res).role !== "admin") throw new Problem("admins only", 403); return me(res); };
 
   router.get("/ai-providers", async (_req, res) => {
+    admin(res);
     const list = await rows<{
       id: number; key: string; label: string; endpoint: string; api_key: string;
       model: string; fallback_model: string; auto_route: number; failover: number;

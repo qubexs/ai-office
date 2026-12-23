@@ -9,6 +9,7 @@ import { createThreadsExtensionRouter } from "./threadsExtension.js";
 import { createXExtensionRouter } from "./xExtension.js";
 import { createLinkedInExtensionRouter } from "./linkedinExtension.js";
 import { WEB_PROVIDERS, createWebQrManager } from "./webQrSessions.js";
+import { timingSafeEqual } from "node:crypto";
 import { createWebExtensionRouter } from "./webExtension.js";
 
 /**
@@ -35,6 +36,22 @@ const db = await connect(config.DATABASE_URL);
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
+
+const serviceSecret = config.EXTENSION_SERVICE_SECRET;
+const validSecret = (value: unknown) => {
+  if (!serviceSecret || typeof value !== "string") return false;
+  const a = Buffer.from(value);
+  const b = Buffer.from(serviceSecret);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+app.use((req, res, next) => {
+  const supplied = req.headers["x-extension-service-secret"];
+  const value = Array.isArray(supplied) ? supplied[0] : supplied;
+  if (!validSecret(value)) return res.status(401).json({ error: "extension service authentication required" });
+  const host = req.headers.host?.split(":")[0];
+  if (host !== "127.0.0.1" && host !== "localhost") return res.status(403).json({ error: "unexpected host" });
+  next();
+});
 
 const webManager = createWebQrManager(db, config);
 

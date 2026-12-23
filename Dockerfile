@@ -1,4 +1,4 @@
-FROM node:22-slim AS build
+FROM node:22-trixie-slim AS build
 WORKDIR /app
 COPY package*.json ./
 # The runtime image installs Chromium from Debian, so skip Puppeteer's own download.
@@ -9,7 +9,7 @@ COPY src ./src
 COPY web ./web
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-slim
+FROM node:22-trixie-slim
 ENV NODE_ENV=production
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 # Chromium is needed for the WhatsApp and web QR sessions.
