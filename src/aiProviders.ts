@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Config } from "./config.js";
 import { audit, exec, rows, type Db } from "./db.js";
 import { Problem, type Actor } from "./engine.js";
+import { seal } from "./secrets.js";
 
 const providerSchema = z.object({
   key: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "use lower-case letters, numbers, - or _"),
@@ -59,7 +60,7 @@ export function aiProviderRoutes(db: Db, config: Config) {
     const { insertId } = await exec(db,
       `INSERT INTO ai_providers(key,label,endpoint,api_key,model,fallback_model,auto_route,failover,is_local,active)
        VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      [body.key, body.label, body.endpoint, body.apiKey, body.model, body.fallbackModel,
+      [body.key, body.label, body.endpoint, seal(body.apiKey), body.model, body.fallbackModel,
        body.autoRoute ? 1 : 0, body.failover ? 1 : 0, body.isLocal ? 1 : 0, body.active ? 1 : 0]);
     await audit(db, null, user.email, "ai_provider_added", { key: body.key, label: body.label, endpoint: body.endpoint });
     res.status(201).json({ id: insertId });
@@ -75,7 +76,7 @@ export function aiProviderRoutes(db: Db, config: Config) {
        api_key=CASE WHEN ?='' THEN api_key ELSE ? END,
        model=?, fallback_model=?, auto_route=?, failover=?, is_local=?, active=?, updated_at=datetime('now')
        WHERE id=?`,
-      [body.label, body.endpoint, body.apiKey, body.apiKey, body.model, body.fallbackModel,
+      [body.label, body.endpoint, body.apiKey, seal(body.apiKey), body.model, body.fallbackModel,
        body.autoRoute ? 1 : 0, body.failover ? 1 : 0, body.isLocal ? 1 : 0, body.active ? 1 : 0, id]);
     if (!done.affectedRows) throw new Problem("AI provider not found", 404);
     await audit(db, null, user.email, "ai_provider_changed", { id, label: body.label, keyChanged: Boolean(body.apiKey) });

@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Config } from "./config.js";
 import { audit, exec, rows, type Conn, type Db } from "./db.js";
 import { Problem, type Actor } from "./engine.js";
+import { seal } from "./secrets.js";
 import multer from "multer";
 import AdmZip from "adm-zip";
 import fs from "node:fs/promises";
@@ -133,7 +134,7 @@ export async function seedExtensions(db: Db): Promise<void> {
            category=COALESCE(NULLIF(excluded.category,''), category),
            description=COALESCE(NULLIF(excluded.description,''), description),
            endpoint=CASE WHEN extensions.endpoint='' THEN excluded.endpoint ELSE extensions.endpoint END`,
-        [key, label, category, description, endpoint, events, config, active]);
+        [key, label, category, description, endpoint, events, seal(config), active]);
     }
   } catch {
     // extensions folder might not exist
@@ -245,8 +246,8 @@ export function extensionRoutes(db: Db, _config: Config) {
     const { insertId } = await exec(db,
       `INSERT INTO extensions(key,label,category,description,endpoint,token,secret,events,config,active)
        VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      [body.key, body.label, body.category, body.description, body.endpoint, body.token, body.secret,
-        parseEvents(body.events).join(","), parseConfig(body.config), body.active ? 1 : 0]);
+      [body.key, body.label, body.category, body.description, body.endpoint, seal(body.token), seal(body.secret),
+        parseEvents(body.events).join(","), seal(parseConfig(body.config)), body.active ? 1 : 0]);
     await audit(db, null, user.email, "extension_added", { key: body.key, label: body.label, category: body.category });
     res.status(201).json({ id: insertId });
   });
@@ -260,8 +261,8 @@ export function extensionRoutes(db: Db, _config: Config) {
          token=CASE WHEN ?='' THEN token ELSE ? END,
          secret=CASE WHEN ?='' THEN secret ELSE ? END,
          events=?, config=?, active=?, updated_at=datetime('now') WHERE id=?`,
-      [body.label, body.category, body.description, body.endpoint, body.token, body.token,
-        body.secret, body.secret, parseEvents(body.events).join(","), parseConfig(body.config),
+      [body.label, body.category, body.description, body.endpoint, body.token, seal(body.token),
+        body.secret, seal(body.secret), parseEvents(body.events).join(","), seal(parseConfig(body.config)),
         body.active ? 1 : 0, id]);
     if (!done.affectedRows) throw new Problem("extension not found", 404);
     await audit(db, null, user.email, "extension_changed", { id, label: body.label, category: body.category,
@@ -335,14 +336,14 @@ export function extensionRoutes(db: Db, _config: Config) {
            token=CASE WHEN ?='' THEN token ELSE ? END,
            secret=CASE WHEN ?='' THEN secret ELSE ? END,
            events=?, config=?, active=?, updated_at=datetime('now') WHERE key=?`,
-        [label, category, description, endpoint, token, token, secret, secret, events, config, active, key]);
+        [label, category, description, endpoint, token, seal(token), secret, seal(secret), events, seal(config), active, key]);
       await audit(db, null, user.email, "extension_updated_zip", { key, label });
       res.json({ ok: true, key, updated: true });
     } else {
       const { insertId } = await exec(db,
         `INSERT INTO extensions(key,label,category,description,endpoint,token,secret,events,config,active)
          VALUES(?,?,?,?,?,?,?,?,?,?)`,
-        [key, label, category, description, endpoint, token, secret, events, config, active]);
+        [key, label, category, description, endpoint, seal(token), seal(secret), events, seal(config), active]);
       await audit(db, null, user.email, "extension_installed_zip", { key, label });
       res.status(201).json({ id: insertId, key, installed: true });
     }

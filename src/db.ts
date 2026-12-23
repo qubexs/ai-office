@@ -2,6 +2,7 @@ import sqlite3 from "sqlite3";
 import { open, type Database } from "sqlite";
 import { AGENTS, SKILL_COLLECTIONS } from "./office.js";
 import { seedExtensions } from "./extensions.js";
+import { encryptionEnabled, seal, SECRET_COLUMN_NAMES, SECRET_COLUMNS, unseal } from "./secrets.js";
 
 /** Something you can run SQL on: the database itself, or the open transaction. */
 export interface Conn {
@@ -21,7 +22,13 @@ export function connect(url: string): Db {
     });
 
   const raw: Conn = {
-    async all<T>(sql: string, args: unknown[] = []) { return (await ready).all(sql, args) as Promise<T[]>; },
+    async all<T>(sql: string, args: unknown[] = []) {
+      const found = await (await ready).all<Record<string, unknown>[]>(sql, args);
+      for (const row of found)
+        for (const column of SECRET_COLUMN_NAMES)
+          if (typeof row[column] === "string") row[column] = unseal(row[column]);
+      return found as T[];
+    },
     async run(sql, args = []) {
       const r = await (await ready).run(sql, args);
       return { insertId: r.lastID ?? 0, affectedRows: r.changes ?? 0 };
@@ -220,6 +227,27 @@ export async function migrate(db: Db): Promise<void> {
       if (!(await db.all("SELECT 1 FROM departments WHERE level=? AND key=?", [code, key])).length)
         await db.run("INSERT INTO departments(level,key,name) VALUES(?,?,?)", [code, key, name]);
     }
+  }
+  await sealStoredSecrets(db);
+}
+
+/** Encrypt anything saved before OFFICE_SECRET_KEY was set. */
+async function sealStoredSecrets(db: Db): Promise<void> {
+  if (!encryptionEnabled()) return;
+  let changed = 0;
+  for (const [table, columns] of Object.entries(SECRET_COLUMNS)) {
+    for (const column of columns) {
+      // Select under another name so the value comes back as stored, not decrypted.
+      const plain = await db.all<{ id: number; value: string }>(
+        `SELECT id,${column} value FROM ${table} WHERE ${column}<>'' AND ${column}<>'{}' AND ${column} NOT LIKE 'enc:v1:%'`);
+      for (const row of plain) await db.run(`UPDATE ${table} SET ${column}=? WHERE id=?`, [seal(row.value), row.id]);
+      changed += plain.length;
+    }
+  }
+  // Rewrite the file so the old plain text does not linger in free pages or the write-ahead log.
+  if (changed) {
+    await db.run("VACUUM");
+    await db.all("PRAGMA wal_checkpoint(TRUNCATE)");
   }
 }
 

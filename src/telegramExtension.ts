@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import qrcode from "qrcode";
 import type { Config } from "./config.js";
 import { exec, rows, type Db } from "./db.js";
+import { seal } from "./secrets.js";
 
 /**
  * Telegram extension QR pairing.
@@ -68,7 +69,7 @@ export function createTelegramExtensionRouter(db?: Db, config?: Config) {
     if (!ext) return;
     const next = { ...(await readExtConfig()), ...patch };
     await exec(db, "UPDATE extensions SET config=?, updated_at=datetime('now') WHERE id=?",
-      [JSON.stringify(next), ext.id]);
+      [seal(JSON.stringify(next)), ext.id]);
   }
 
   async function saveTokenToExtension(token: string) {
@@ -76,7 +77,7 @@ export function createTelegramExtensionRouter(db?: Db, config?: Config) {
     const ext = await getTelegramExt();
     if (ext) {
       await exec(db, "UPDATE extensions SET token=?, active=1, updated_at=datetime('now') WHERE id=?",
-        [token, ext.id]);
+        [seal(token), ext.id]);
     }
   }
 

@@ -9,6 +9,7 @@ import { audit, exec, rows, type Db } from "./db.js";
 import { Problem, type Actor } from "./engine.js";
 import { oauthProviders } from "./sso.js";
 import { hashPassword } from "./auth.js";
+import { seal } from "./secrets.js";
 
 interface ChannelRow {
   id: number; key: string; label: string; endpoint: string; token: string; active: number; created_at: string;
@@ -78,14 +79,14 @@ export function settingsRoutes(db: Db, config: Config) {
     const user = admin(res);
     const schema = z.object({
       email: z.string().email(),
-      password: z.string().min(4),
+      password: z.string().min(8, "at least 8 characters").max(200),
       role: z.enum(["admin", "approver", "staff"]),
       department: z.string().min(1),
       floor: z.string().default("*"),
       active: z.boolean().default(true),
     });
     const body = schema.parse(req.body);
-    const exists = await rows(db, "SELECT 1 FROM users WHERE email=?", [body.email]);
+    const exists = await rows(db, "SELECT 1 FROM users WHERE lower(email)=lower(?)", [body.email]);
     if (exists.length) throw new Problem("user with that email already exists", 409);
     const hashed = await hashPassword(body.password);
     const { insertId } = await exec(db,
@@ -103,9 +104,13 @@ export function settingsRoutes(db: Db, config: Config) {
       department: z.string().min(1),
       floor: z.string().default("*"),
       active: z.boolean(),
-      password: z.string().optional(),
+      password: z.union([z.string().min(8).max(200), z.literal("")]).optional(),
     });
     const body = schema.parse(req.body);
+    const [target] = await rows<{ email: string }>(db, "SELECT email FROM users WHERE id=?", [id]);
+    if (!target) throw new Problem("user not found", 404);
+    if (id === user.id && (!body.active || body.role !== "admin"))
+      throw new Problem("you cannot deactivate or demote your own admin account");
     if (body.password) {
       const hashed = await hashPassword(body.password);
       await exec(db, "UPDATE users SET role=?, department=?, floor=?, active=?, password_hash=? WHERE id=?",
@@ -114,6 +119,8 @@ export function settingsRoutes(db: Db, config: Config) {
       await exec(db, "UPDATE users SET role=?, department=?, floor=?, active=? WHERE id=?",
         [body.role, body.department, body.floor, body.active ? 1 : 0, id]);
     }
+    // A new password or a deactivation ends every signed-in session of that user.
+    if (body.password || !body.active) await exec(db, "DELETE FROM sessions WHERE user_id=?", [id]);
     await audit(db, null, user.email, "user_changed", { id, role: body.role, department: body.department, active: body.active });
     res.json({ ok: true });
   });
@@ -124,6 +131,8 @@ export function settingsRoutes(db: Db, config: Config) {
     const [target] = await rows<{ email: string }>(db, "SELECT email FROM users WHERE id=?", [id]);
     if (!target) throw new Problem("user not found", 404);
     if (target.email === user.email) throw new Problem("you cannot delete your own admin account", 400);
+    if ((await rows(db, "SELECT 1 FROM cases WHERE created_by=? LIMIT 1", [id])).length)
+      throw new Problem("this user has case history: deactivate the account instead", 409);
     await exec(db, "DELETE FROM users WHERE id=?", [id]);
     await audit(db, null, user.email, "user_deleted", { id, email: target.email });
     res.json({ ok: true });
@@ -210,7 +219,7 @@ export function settingsRoutes(db: Db, config: Config) {
     if (exists.length) throw new Problem("a channel with that key already exists", 409);
     const { insertId } = await exec(db,
       "INSERT INTO social_channels(key,label,endpoint,token,active) VALUES(?,?,?,?,?)",
-      [body.key, body.label, body.endpoint, body.token, body.active ? 1 : 0]);
+      [body.key, body.label, body.endpoint, seal(body.token), body.active ? 1 : 0]);
     await audit(db, null, user.email, "social_channel_added", { key: body.key, label: body.label, endpoint: body.endpoint });
     res.status(201).json({ id: insertId });
   });
@@ -221,7 +230,7 @@ export function settingsRoutes(db: Db, config: Config) {
     const body = channel.omit({ key: true }).parse(req.body);
     const done = await exec(db, `UPDATE social_channels SET label=?, endpoint=?,
         token=CASE WHEN ?='' THEN token ELSE ? END, active=? WHERE id=?`,
-      [body.label, body.endpoint, body.token, body.token, body.active ? 1 : 0, id]);
+      [body.label, body.endpoint, body.token, seal(body.token), body.active ? 1 : 0, id]);
     if (!done.affectedRows) throw new Problem("social channel not found", 404);
     await audit(db, null, user.email, "social_channel_changed", { id, label: body.label, endpoint: body.endpoint,
       tokenChanged: Boolean(body.token) });

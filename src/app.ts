@@ -35,6 +35,14 @@ const token = (req: Request) => req.headers.cookie?.split(/;\s*/).find((c) => c.
 const id = z.coerce.number().int().positive();
 const MONEY_KIND_SET = ["post_entry", "payment"];
 const moneyStatuses = ["approved", "running", "done"];
+/** Messaging/social connection routes: they link accounts and send without approval, so admins only. */
+const EXTENSION_PREFIXES = ["whatsapp", "telegram", "discord", "threads", "x", "linkedin", "web"].map((k) => `/api/${k}-ext`);
+/**
+ * OAuth providers redirect here from their own site, so the SameSite=Strict session cookie is not sent.
+ * Each handler checks its one-time random state instead.
+ */
+const OAUTH_CALLBACKS = new Set(["/api/threads-ext/callback", "/api/x-ext/callback", "/api/linkedin-ext/callback"]);
+const isOAuthCallback = (req: Request) => req.method === "GET" && OAUTH_CALLBACKS.has(req.originalUrl.split("?")[0]!);
 
 interface MoneyMovement {
   id: number; direction: "in" | "out"; kind: string; status: string; amount: number;
@@ -52,18 +60,20 @@ async function moneyFlow(db: Db, where: string, args: unknown[]) {
     const p = json<{ amount?: unknown }>(payload);
     return typeof p.amount === "number" && Number.isFinite(p.amount) ? p.amount : null;
   };
-  let inflow = 0, outflow = 0, inflowCount = 0, outflowCount = 0;
-  let pendingIn = 0, pendingOut = 0, problemsAmount = 0;
+  const inflow = 0, inflowCount = 0, pendingIn = 0;
+  let outflow = 0, outflowCount = 0;
+  let pendingOut = 0, problemsAmount = 0;
   const movements: MoneyMovement[] = [];
   for (const a of found) {
     const amount = amountOf(a.payload);
     if (amount == null) continue;
-    const direction: "in" | "out" = a.kind === "payment" ? "out" : "in";
+    // Supplier invoices and payments are both money leaving the business. Nothing here records income yet.
+    const direction: "in" | "out" = "out";
     const committed = moneyStatuses.includes(a.status);
     if (committed) {
-      if (direction === "in") { inflow += amount; inflowCount++; } else { outflow += amount; outflowCount++; }
+      outflow += amount; outflowCount++;
     } else if (a.status === "pending") {
-      if (direction === "in") pendingIn += amount; else pendingOut += amount;
+      pendingOut += amount;
     } else if (["blocked", "failed", "unknown"].includes(a.status)) {
       problemsAmount += amount;
     }
@@ -92,7 +102,7 @@ async function moneyFlow(db: Db, where: string, args: unknown[]) {
     if (amount == null) continue;
     const bucket = byDate.get(String(a.updated_at).slice(0, 10));
     if (!bucket) continue;
-    if (a.kind === "payment") bucket.outflow += amount; else bucket.inflow += amount;
+    bucket.outflow += amount;
   }
   return {
     inflow, outflow, netFlow: inflow - outflow, inflowCount, outflowCount,
@@ -178,6 +188,7 @@ export function createApp(db: Db, config: Config) {
   app.use("/api/auth", authRoutes(db, config));
 
   app.use("/api", async (req, res, next) => {
+    if (isOAuthCallback(req)) return next();
     const user = await session(db, token(req));
     if (!user) throw new Problem("sign in first", 401);
     res.locals.user = user;
@@ -567,6 +578,11 @@ export function createApp(db: Db, config: Config) {
   // being proxied to the background extension service.
   app.use("/api/telegram", createTelegramExtensionApiRouter(db, config));
 
+  app.use(EXTENSION_PREFIXES, (req, res, next) => {
+    if (!isOAuthCallback(req)) admin(res);
+    next();
+  });
+
   if (config.NODE_ENV === "test") {
     // Unit tests mount the routers in-process; the real server proxies to the
     // dedicated background extension service (src/extensionService.ts).
@@ -578,10 +594,7 @@ export function createApp(db: Db, config: Config) {
     app.use("/api/linkedin-ext", createLinkedInExtensionRouter(db, config));
     app.use("/api/web-ext", createWebExtensionRouter(db, config));
   } else {
-    for (const prefix of [
-      "/api/whatsapp-ext", "/api/telegram-ext", "/api/discord-ext",
-      "/api/threads-ext", "/api/x-ext", "/api/linkedin-ext", "/api/web-ext",
-    ]) {
+    for (const prefix of EXTENSION_PREFIXES) {
       app.use(prefix, (req, res) => {
         void proxyToExtensionService(req, res, config);
       });

@@ -14,6 +14,8 @@ process.on("uncaughtException", (error) => {
 });
 
 const config = loadConfig();
+if (!config.OFFICE_SECRET_KEY)
+  console.warn("OFFICE_SECRET_KEY is not set: API keys and tokens are saved unencrypted.");
 const db = connect(config.DATABASE_URL);
 await migrate(db);
 const server = createApp(db, config).listen(config.PORT, config.HOST, () => {

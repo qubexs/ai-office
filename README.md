@@ -108,10 +108,22 @@ When running without Docker, you can run multiple independent background workers
 
 Each worker node maintains its own heartbeat, logs, and live state viewable on the **Runtime & nodes** page.
 
+## Encrypting saved keys
+
+Set `OFFICE_SECRET_KEY` (32+ random characters) in `.env` to encrypt API keys, tokens and signing secrets in the
+database. New installs made with the start scripts get one automatically. For an existing install, add it and
+restart everything; saved values are encrypted on start-up. All processes need the same key. Keep a copy apart from
+database backups: without it the saved keys cannot be read. Backups made before you set it still hold plain text.
+QR session folders (`.wwebjs_auth`, `.extension-sessions`) and `.env` are not encrypted.
+
+Requires Node.js 22.13 or newer.
+
 ## Users and hiring agents
 
 Roles: `admin`, `approver`, `staff`. Departments: any key created in the Building/Agents pages, or `*` for all.
 Running the `user` command again resets that password and signs that user out.
+Passwords need at least 8 characters. Only admins can connect, disconnect or send through the messaging and
+social connections. A user with case history cannot be deleted: deactivate the account instead.
 Finance work needs a second person: whoever opened the case cannot approve it.
 
 Open **Agents -> Hire agent** to give an agent its own unique id, purpose, instructions and skills. Ready-made

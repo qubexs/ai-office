@@ -72,7 +72,9 @@ function SocialPlatformLayout({
   sidebarOpen,
   setSidebarOpen,
   summary,
+  canManage,
 }: {
+  canManage: boolean;
   title: string;
   subtitle: string;
   hint: string;
@@ -212,11 +214,15 @@ function SocialPlatformLayout({
                 </div>
               </section>
 
-              <ExtensionConnect extKey={extKey} label={title} report={report} />
-              <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                <h4 style={{ marginBottom: "10px" }}>{title} API fallback</h4>
-                {fallback}
-              </div>
+              {canManage ? (
+                <>
+                  <ExtensionConnect extKey={extKey} label={title} report={report} />
+                  <div style={{ background: "#fff", padding: "16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                    <h4 style={{ marginBottom: "10px" }}>{title} API fallback</h4>
+                    {fallback}
+                  </div>
+                </>
+              ) : <p className="hint">An admin manages the {title} connection.</p>}
             </>
           )}
         </div>
@@ -552,7 +558,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
                     <p className="hint">Flow: client message → webhook creates a case → <strong>WhatsApp intake agent</strong> classifies it → <strong>Social reply agent</strong> drafts an acknowledgment → approval → <code>send_whatsapp</code> sends the reply.</p>
                   </section>
 
-                  <WhatsAppQRLogin report={report} />
+                  {me.role === "admin" && <WhatsAppQRLogin report={report} />}
 
                   {canSimulate && (
                     <section className="card" style={{ margin: 0 }}>
@@ -584,6 +590,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "telegram" && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title="Telegram"
           subtitle="Web QR first · Bot API fallback"
           hint="Link your Telegram account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the bot API fallback still works."
@@ -600,6 +607,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "discord" && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title="Discord"
           subtitle="Web QR first · Bot API fallback"
           hint="Link your Discord account by scanning the web-app QR code in the background extension service. If web QR is unavailable, the Discord bot API fallback still works."
@@ -616,6 +624,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "threads" && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title="Threads"
           subtitle="Web QR first · Threads API fallback"
           hint="Link your Threads account with the web-app QR session in the background extension service. If web QR is unavailable, the Threads API fallback still works."
@@ -632,6 +641,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "x" && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title="X / Twitter"
           subtitle="Web QR first · X API fallback"
           hint="Link your X account with the web-app QR session in the background extension service. If web QR is unavailable, X API v2 / OAuth fallback still works."
@@ -648,6 +658,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeTab === "linkedin" && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title="LinkedIn"
           subtitle="Web QR first · LinkedIn API fallback"
           hint="Link your LinkedIn account with the web-app QR session in the background extension service. If web QR is unavailable, OAuth / access token fallback still works."
@@ -664,6 +675,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activePreset && ["instagram", "tiktok", "facebook", "blog", "youtube"].includes(activePreset.key) && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title={activePreset.label}
           subtitle="Web QR first · API / Webhook fallback"
           hint={`Link your ${activePreset.label} account with the web-app QR session in the background extension service or configure the endpoint below.`}
@@ -691,6 +703,7 @@ export function WhatsApp({ me, levels, report }: { me: Me; levels?: Level[]; rep
 
       {activeChannel && !SOCIAL_PRESETS.some(p => p.key === activeTab) && (
         <SocialPlatformLayout
+          canManage={me.role === "admin"}
           title={activeChannel.label}
           subtitle="Custom Channel · Webhook / API"
           hint={`Publishing endpoint connected for ${activeChannel.label}.`}

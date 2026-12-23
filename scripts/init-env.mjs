@@ -1,5 +1,6 @@
 // Creates .env from .env.example with a machine-correct absolute SQLite path.
 // Run from anywhere: `node scripts/init-env.mjs`. Existing .env is never overwritten.
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +21,8 @@ if (!existsSync(examplePath)) {
 // db.connect() strips "sqlite://", so the value is "sqlite://" + absolute path.
 // On Windows this gives sqlite://D:/...; on Linux/macOS sqlite:///home/...
 const databaseUrl = "sqlite://" + resolve(root, "ai_office.db").replace(/\\/g, "/");
-const text = readFileSync(examplePath, "utf8").replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=${databaseUrl}`);
+const text = readFileSync(examplePath, "utf8")
+  .replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=${databaseUrl}`)
+  .replace(/^OFFICE_SECRET_KEY=.*$/m, `OFFICE_SECRET_KEY=${randomBytes(32).toString("base64url")}`);
 writeFileSync(envPath, text);
 console.log(`[AI Office] Created .env with DATABASE_URL=${databaseUrl}`);

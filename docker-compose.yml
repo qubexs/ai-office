@@ -26,6 +26,12 @@ services:
 
   web:
     <<: *app
+    init: true # reaps Chromium child processes
+    volumes:
+      - office-data:/data
+      - extension-modules:/app/data/extensions
+      - web-sessions:/app/.extension-sessions
+      - whatsapp-session:/app/.wwebjs_auth
     environment:
       <<: *env
       PORT: 3000
@@ -79,3 +85,6 @@ services:
 
 volumes:
   office-data:
+  extension-modules:
+  web-sessions:
+  whatsapp-session:

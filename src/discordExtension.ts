@@ -2,6 +2,7 @@ import { Router } from "express";
 import qrcode from "qrcode";
 import type { Config } from "./config.js";
 import { exec, rows, type Db } from "./db.js";
+import { seal } from "./secrets.js";
 
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 // View Channels (1024) + Send Messages (2048) + Embed Links (16384).
@@ -101,7 +102,7 @@ export function createDiscordExtensionRouter(db?: Db, config?: Config) {
     if (!ext) return;
     const next = { ...(await readExtConfig()), ...patch };
     await exec(db, "UPDATE extensions SET config=?, updated_at=datetime('now') WHERE id=?",
-      [JSON.stringify(next), ext.id]);
+      [seal(JSON.stringify(next)), ext.id]);
   }
 
   async function saveTokenToExtension(token: string) {
@@ -110,7 +111,7 @@ export function createDiscordExtensionRouter(db?: Db, config?: Config) {
     if (!ext) return;
     const changed = ext.token !== token;
     await exec(db, "UPDATE extensions SET token=?, active=1, updated_at=datetime('now') WHERE id=?",
-      [token, ext.id]);
+      [seal(token), ext.id]);
     if (changed) {
       await updateExtConfig({
         applicationId: "", botUsername: "",

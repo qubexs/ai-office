@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && tsc -p web/tsconfig.json --noEmit && vite build web",
@@ -22,14 +22,11 @@
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
-    "better-sqlite3": "^13.2.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "multer": "^2.5.0",
-    "mysql2": "^3.26.6",
-    "pg": "^8.23.1",
-    "pg-hstore": "^2.3.4",
+    "puppeteer": "25.19.0",
     "qrcode": "^1.5.4",
     "sqlite": "^5.1.1",
     "sqlite3": "^6.0.1",
@@ -52,5 +49,13 @@
     "typescript": "5.9",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "unzipper": "0.12.5",
+    "tar": "^8.1.12",
+    "puppeteer": "$puppeteer",
+    "archiver-utils": {
+      "glob": "^13.0.8"
+    }
   }
 }

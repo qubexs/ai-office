@@ -289,7 +289,6 @@ export async function workOnce(db: Db, config: Config, connector: Connector, opt
 
 /** After a crash: cases are safe to rerun. Actions may already have reached the outside world, so a person checks. */
 export async function recover(db: Db) {
-  await exec(db, "UPDATE cases SET status='queued' WHERE status='running' AND updated_at < datetime('now', '-10 minutes')");
   await exec(db, `UPDATE actions SET status='unknown', note='worker stopped mid-action: check the target system'
     WHERE status='running' AND updated_at < datetime('now', '-10 minutes')`);
   // A case marked running that no live worker is working on was orphaned by a

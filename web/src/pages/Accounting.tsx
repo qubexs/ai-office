@@ -48,8 +48,8 @@ export function Accounting({ report }: { report: Report }) {
   return (
     <>
       <div className="kpi-grid">
-        <div className="card kpi-card in"><span>Money in</span><strong>{usd(data.inflow)}</strong><small>{data.inflowCount} posted invoice{data.inflowCount === 1 ? "" : "s"}</small></div>
-        <div className="card kpi-card out"><span>Money out</span><strong>{usd(data.outflow)}</strong><small>{data.outflowCount} payment{data.outflowCount === 1 ? "" : "s"} sent</small></div>
+        <div className="card kpi-card in"><span>Money in</span><strong>{usd(data.inflow)}</strong><small>Income is not recorded yet</small></div>
+        <div className="card kpi-card out"><span>Money out</span><strong>{usd(data.outflow)}</strong><small>{data.outflowCount} supplier invoice{data.outflowCount === 1 ? "" : "s"} and payment{data.outflowCount === 1 ? "" : "s"}</small></div>
         <div className={`card kpi-card ${data.netFlow >= 0 ? "in" : "out"}`}><span>Net cash flow</span><strong>{usd(data.netFlow)}</strong><small>In minus out</small></div>
         <div className="card kpi-card warn"><span>Pending approvals</span><strong>{usd(data.pendingTotal)}</strong><small>{usd(data.pendingIn)} in · {usd(data.pendingOut)} out</small></div>
       </div>
@@ -69,7 +69,7 @@ export function Accounting({ report }: { report: Report }) {
           </div>
           <dl className="flow-facts">
             <div><dt>Posted money in</dt><dd>{usd(data.inflow)}</dd></div>
-            <div><dt>Payments committed</dt><dd>{usd(data.outflow)}</dd></div>
+            <div><dt>Invoices and payments committed</dt><dd>{usd(data.outflow)}</dd></div>
             <div><dt>Awaiting approval</dt><dd>{usd(data.pendingTotal)}</dd></div>
             <div><dt>Blocked / failed value</dt><dd>{usd(data.problemsAmount)}</dd></div>
             <div><dt>Open purchase orders</dt><dd>{usd(data.openPoAmount)} ({data.openPoCount})</dd></div>

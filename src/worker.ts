@@ -15,26 +15,20 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 await registerWorker(db, worker);
 await recover(db);
 console.log(`worker started: ${worker.id} departments=${worker.departments.join(",")} floors=${worker.floors.join(",")}`);
-let lastBeat = 0;
+// Beat on a timer so a long model call does not make this worker look dead and let another one redo its case.
+const beat = setInterval(() => { heartbeat(db, worker).catch((error) => console.error(error)); }, 5000);
 try {
   while (running) {
     try {
-      if (Date.now() - lastBeat > 3000) {
-        await heartbeat(db, worker);
-        lastBeat = Date.now();
-      }
       const worked = await workOnce(db, config, tools, { worker });
-      if (!worked) {
-        await heartbeat(db, worker);
-        lastBeat = Date.now();
-        await sleep(2000);
-      }
+      if (!worked) await sleep(2000);
     } catch (error) {
       console.error(error);
       await sleep(5000);
     }
   }
 } finally {
+  clearInterval(beat);
   await markWorkerOffline(db, worker.id).catch(() => {});
   await db.end();
 }

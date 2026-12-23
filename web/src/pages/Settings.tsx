@@ -109,7 +109,7 @@ function UserDialog({ user, onClose, done }: {
       )}
       <label>Email<input name="email" type="email" defaultValue={user?.email ?? ""} required disabled={Boolean(user)} placeholder="user@example.com" /></label>
       <label>Password{user && <small className="hint">Leave blank to keep current password</small>}
-        <input name="password" type="password" required={!user} placeholder={user ? "New password (optional)" : "Secure password"} /></label>
+        <input name="password" type="password" minLength={8} required={!user} placeholder={user ? "New password (optional)" : "Secure password"} /></label>
       <label>Role
         <select name="role" defaultValue={user?.role ?? "staff"}>
           <option value="admin">Admin (Full office access)</option>

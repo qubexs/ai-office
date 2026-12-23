@@ -11,7 +11,7 @@ try {
     console.log("database ready");
   } else if (command === "user") {
     const password = process.env.NEW_PASSWORD ?? "";
-    if (password.length < 6) throw new Error("set NEW_PASSWORD with at least 6 characters");
+    if (password.length < 8) throw new Error("set NEW_PASSWORD with at least 8 characters");
     const user = z.object({ email: z.email(), role: z.enum(["admin", "approver", "staff"]),
       department: z.string().min(1), floor: z.string().default("*") }).parse({ email, role, department, floor });
     await migrate(db);

@@ -2,12 +2,16 @@ import { Router } from "express";
 import pkg from "whatsapp-web.js";
 const { Client, LocalAuth } = pkg;
 import qrcode from "qrcode";
+import { restoreIsConnected } from "./puppeteerCompat.js";
+
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.js";
 import { exec, rows, type Db } from "./db.js";
 import { extensionActive } from "./extensions.js";
 import { ingestWhatsAppMessage } from "./whatsapp.js";
+
+restoreIsConnected();
 
 /**
  * Build candidate international numbers for WhatsApp's number lookup.

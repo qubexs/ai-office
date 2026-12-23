@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import qrcode from "qrcode";
 import type { Config } from "./config.js";
 import { exec, rows, type Db } from "./db.js";
+import { seal } from "./secrets.js";
 
 const DEFAULT_API_BASE = "https://graph.threads.net/v1.0";
 
@@ -73,7 +74,7 @@ export function createThreadsExtensionRouter(db?: Db, config?: Config) {
     if (!ext) return;
     const next = { ...(await readExtConfig()), ...patch };
     await exec(db, "UPDATE extensions SET config=?, updated_at=datetime('now') WHERE id=?",
-      [JSON.stringify(next), ext.id]);
+      [seal(JSON.stringify(next)), ext.id]);
   }
 
   async function setSetting(name: string, value: string) {
@@ -161,7 +162,7 @@ export function createThreadsExtensionRouter(db?: Db, config?: Config) {
         const ext = await getExt();
         if (ext) {
           await exec(db!, "UPDATE extensions SET token=?, active=1, updated_at=datetime('now') WHERE id=?",
-            [rawToken, ext.id]);
+            [seal(rawToken), ext.id]);
         }
         await updateExtConfig({
           userId: verified.id,
@@ -225,10 +226,11 @@ export function createThreadsExtensionRouter(db?: Db, config?: Config) {
   router.get("/callback", async (req, res) => {
     const code = String(req.query.code || "");
     const state = String(req.query.state || "");
-    if (!code || state !== pendingState) {
+    if (!code || !pendingState || state !== pendingState) {
       res.status(400).send("Invalid or expired OAuth state for Threads.");
       return;
     }
+    pendingState = ""; // one use only
     try {
       const cfg = await readExtConfig();
       const redirectUri = `${config?.APP_ORIGIN || "http://127.0.0.1:3000"}/api/threads-ext/callback`;
@@ -255,7 +257,7 @@ export function createThreadsExtensionRouter(db?: Db, config?: Config) {
       const ext = await getExt();
       if (ext) {
         await exec(db!, "UPDATE extensions SET token=?, active=1, updated_at=datetime('now') WHERE id=?",
-          [data.access_token, ext.id]);
+          [seal(data.access_token), ext.id]);
       }
       await updateExtConfig({
         userId: verified.id,
@@ -270,7 +272,7 @@ export function createThreadsExtensionRouter(db?: Db, config?: Config) {
       authLink = "";
       res.send("<html><body><h2>✅ Threads connected successfully!</h2><p>You can close this tab and return to AI Office.</p><script>window.opener?.postMessage('threads_linked','*');setTimeout(()=>window.close(),2500);</script></body></html>");
     } catch (err) {
-      res.status(500).send(`Authentication error: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).type("text/plain").send(`Authentication error: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 

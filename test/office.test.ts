@@ -546,3 +546,84 @@ describe("office", () => {
     expect((await staff(`/api/overview?level=${level}&department=admin`)).status).toBe(404);
   });
 });
+
+describe("access fixes", () => {
+  const userId = async (admin: any, email: string) => (await admin("/api/users")).body.find((u: any) => u.email === email).id;
+
+  it("keeps messaging connections and sending to admins", async () => {
+    for (const who of ["staff@x.test", "ops@x.test"]) {
+      const user = await client(who);
+      for (const name of ["whatsapp", "telegram", "discord", "threads", "x", "linkedin"]) {
+        expect((await user(`/api/${name}-ext/status`)).status).toBe(403);
+        expect((await user(`/api/${name}-ext/disconnect`, {})).status).toBe(403);
+        expect((await user(`/api/${name}-ext/send`, { message: "hi" })).status).toBe(403);
+      }
+      expect((await user("/api/web-ext/providers")).status).toBe(403);
+      expect((await user("/api/Telegram-Ext/disconnect", {})).status).toBe(403);
+    }
+    const admin = await client("admin@x.test");
+    expect((await admin("/api/telegram-ext/status")).status).toBe(200);
+  });
+
+  it("lets an OAuth provider return without a cookie, but only with a live state", async () => {
+    for (const name of ["x", "threads", "linkedin"]) {
+      expect((await fetch(`${base}/api/${name}-ext/callback?code=abc&state=`)).status).toBe(400);
+      expect((await fetch(`${base}/api/${name}-ext/callback?code=abc&state=guess`)).status).toBe(400);
+      expect((await fetch(`${base}/api/${name}-ext/status`)).status).toBe(401);
+    }
+  });
+
+  it("ends sessions on password reset and protects history and the admin's own account", async () => {
+    const admin = await client("admin@x.test");
+    expect((await admin("/api/users", { email: "temp@x.test", password: "short", role: "staff", department: "sales" })).status).toBe(400);
+    expect((await admin("/api/users", { email: "temp@x.test", password: PASSWORD, role: "staff", department: "sales" })).status).toBe(201);
+    const temp = await client("temp@x.test");
+    expect((await temp("/api/me")).status).toBe(200);
+    const id = await userId(admin, "temp@x.test");
+    const change = (extra: object) => admin(`/api/users/${id}`, { role: "staff", department: "sales", active: true, ...extra });
+    expect((await change({ password: "another-long-password" })).status).toBe(200);
+    expect((await temp("/api/me")).status).toBe(401);
+
+    const staff = await client("staff@x.test");
+    expect((await staff("/api/cases", invoice("HIST-1"))).status).toBe(201);
+    expect((await admin(`/api/users/${await userId(admin, "staff@x.test")}/delete`, {})).status).toBe(409);
+    expect((await admin(`/api/users/${id}/delete`, {})).status).toBe(200);
+    const self = await userId(admin, "admin@x.test");
+    expect((await admin(`/api/users/${self}`, { role: "admin", department: "*", active: false })).status).toBe(400);
+  });
+});
+
+describe("secrets at rest", () => {
+  const stored = async (sql: string) => (await rows<{ v: string }>(db, sql))[0]!.v;
+
+  it("encrypts old and new secrets, and still reads them", async () => {
+    const admin = await client("admin@x.test");
+    const channel = { label: "Blog", endpoint: "http://127.0.0.1:9/post", active: true };
+    // Saved before a key existed.
+    expect((await admin("/api/social-channels", { key: "blog", token: "plain-token-1234", ...channel })).status).toBe(201);
+    expect(await stored("SELECT token v FROM social_channels WHERE key='blog'")).toBe("plain-token-1234");
+    process.env.OFFICE_SECRET_KEY = "test-only-key-0123456789-abcdefghij";
+    try {
+      await migrate(db);
+      expect(await stored("SELECT token v FROM social_channels WHERE key='blog'")).toMatch(/^enc:v1:/);
+      expect((await rows<{ token: string }>(db, "SELECT token FROM social_channels WHERE key='blog'"))[0]!.token).toBe("plain-token-1234");
+
+      expect((await admin("/api/ai-providers", { key: "sealed", label: "Sealed", endpoint: "http://127.0.0.1:9/v1",
+        apiKey: "sk-secret-9876", active: false })).status).toBe(201);
+      expect(await stored("SELECT api_key v FROM ai_providers WHERE key='sealed'")).toMatch(/^enc:v1:/);
+      const shown = (await admin("/api/ai-providers")).body.find((p: any) => p.key === "sealed");
+      expect(shown.keyHint).toBe("•••• 9876");
+
+      // Saving with an empty key keeps the old one.
+      expect((await admin(`/api/ai-providers/${shown.id}`, { label: "Sealed 2", endpoint: "http://127.0.0.1:9/v1", apiKey: "", active: false })).status).toBe(200);
+      expect((await rows<{ api_key: string }>(db, "SELECT api_key FROM ai_providers WHERE key='sealed'"))[0]!.api_key).toBe("sk-secret-9876");
+
+      process.env.OFFICE_SECRET_KEY = "a-different-key-0123456789-abcdefghij";
+      await expect(rows(db, "SELECT api_key FROM ai_providers WHERE key='sealed'")).rejects.toThrow("cannot decrypt");
+    } finally {
+      await db.run("DELETE FROM ai_providers WHERE key='sealed'");
+      await db.run("DELETE FROM social_channels WHERE key='blog'");
+      delete process.env.OFFICE_SECRET_KEY;
+    }
+  });
+});

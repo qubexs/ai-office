@@ -6,6 +6,8 @@ const schema = z.object({
   HOST: z.string().default("127.0.0.1"),
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   APP_ORIGIN: z.url().default("http://localhost:3000"),
+  // Encrypts saved API keys and tokens; read directly by secrets.ts.
+  OFFICE_SECRET_KEY: z.string().min(32, "must be at least 32 characters").optional(),
   DATABASE_URL: z.string().startsWith("sqlite://", "must start with sqlite://"),
   MODEL_MODE: z.enum(["fake", "live"]).default("live"),
   ALLOW_FAKE_IN_PRODUCTION: z.string().optional(),
