@@ -6,6 +6,7 @@ import https from "node:https";
 import { join } from "node:path";
 import type { Request, Response } from "express";
 import type { Config } from "./config.js";
+import { exec, rows, type Db } from "./db.js";
 
 /** Base URL of the dedicated background extension service. */
 export function extensionServiceBaseUrl(config: Config): string {
@@ -30,18 +31,27 @@ async function serviceHealthy(config: Config, timeoutMs = 1200): Promise<boolean
 
 let ensurePromise: Promise<boolean> | null = null;
 
-function ensureInternalSecret(config: Config): string {
-  const current = config.EXTENSION_SERVICE_SECRET;
-  if (current) return current;
-  const generated = randomBytes(32).toString("base64url");
-  (config as Config & { EXTENSION_SERVICE_SECRET: string }).EXTENSION_SERVICE_SECRET = generated;
-  process.env.EXTENSION_SERVICE_SECRET = generated;
-  return generated;
+async function ensureInternalSecret(config: Config, db?: Db): Promise<string> {
+  if (config.EXTENSION_SERVICE_SECRET) return config.EXTENSION_SERVICE_SECRET;
+  if (db) {
+    const [stored] = await rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='extension_service_secret'");
+    if (stored?.value) {
+      (config as Config & { EXTENSION_SERVICE_SECRET: string }).EXTENSION_SERVICE_SECRET = stored.value;
+      process.env.EXTENSION_SERVICE_SECRET = stored.value;
+      return stored.value;
+    }
+    const generated = randomBytes(32).toString("base64url");
+    await exec(db, "INSERT INTO settings(name,value) VALUES('extension_service_secret',?)", [generated]);
+    (config as Config & { EXTENSION_SERVICE_SECRET: string }).EXTENSION_SERVICE_SECRET = generated;
+    process.env.EXTENSION_SERVICE_SECRET = generated;
+    return generated;
+  }
+  return randomBytes(32).toString("base64url");
 }
 
 /** Make sure the background extension service is running, spawning it detached if needed. */
-export async function ensureExtensionService(config: Config): Promise<boolean> {
-  ensureInternalSecret(config);
+export async function ensureExtensionService(config: Config, db?: Db): Promise<boolean> {
+  await ensureInternalSecret(config, db);
   if (await serviceHealthy(config)) return true;
   if (config.NODE_ENV === "test" || config.EXTENSION_SERVICE_AUTOSTART !== "yes") return false;
   if (ensurePromise) return ensurePromise;
@@ -89,8 +99,8 @@ export async function ensureExtensionService(config: Config): Promise<boolean> {
 }
 
 /** Proxy /api/<extension> requests to the background extension service. */
-export async function proxyToExtensionService(req: Request, res: Response, config: Config): Promise<void> {
-  const up = await ensureExtensionService(config);
+export async function proxyToExtensionService(req: Request, res: Response, config: Config, db?: Db): Promise<void> {
+  const up = await ensureExtensionService(config, db);
   if (!up) {
     res.status(503).json({
       error: "Extension background service is not running. Start it with `npm run extensions` or restart the server.",

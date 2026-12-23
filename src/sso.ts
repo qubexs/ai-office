@@ -168,7 +168,10 @@ function genericOidc(config: Config): Provider {
 export function oauthProviders(config: Config): Provider[] {
   const list: Provider[] = [];
   if (config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET) list.push(google(config));
-  if (config.MS_CLIENT_ID && config.MS_CLIENT_SECRET) list.push(microsoft(config));
+  if (config.MS_CLIENT_ID && config.MS_CLIENT_SECRET) {
+    if (config.MS_TENANT_ID) list.push(microsoft(config));
+    else console.warn("Microsoft sign-in disabled: set MS_TENANT_ID to enable it.");
+  }
   if (config.OIDC_ISSUER && config.OIDC_CLIENT_ID && config.OIDC_CLIENT_SECRET) list.push(genericOidc(config));
   return list;
 }

@@ -22,7 +22,7 @@ const schema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REFRESH_TOKEN: z.string().optional(),
-  MS_TENANT_ID: z.string().min(1, "MS_TENANT_ID is required for Microsoft sign-in").optional(),
+  MS_TENANT_ID: z.string().optional(),
   MS_CLIENT_ID: z.string().optional(),
   MS_CLIENT_SECRET: z.string().optional(),
   MS_REFRESH_TOKEN: z.string().optional(),

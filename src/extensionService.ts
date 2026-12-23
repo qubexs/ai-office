@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { loadConfig } from "./config.js";
-import { connect } from "./db.js";
+import { connect, migrate, rows } from "./db.js";
 import { Problem } from "./engine.js";
 import { createWhatsAppExtensionRouter } from "./whatsappExtension.js";
 import { createTelegramExtensionRouter } from "./telegramExtension.js";
@@ -33,6 +33,11 @@ process.on("uncaughtException", (error) => {
 
 const config = loadConfig();
 const db = await connect(config.DATABASE_URL);
+await migrate(db);
+if (!config.EXTENSION_SERVICE_SECRET) {
+  const [stored] = await rows<{ value: string }>(db, "SELECT value FROM settings WHERE name='extension_service_secret'");
+  if (stored?.value) (config as typeof config & { EXTENSION_SERVICE_SECRET: string }).EXTENSION_SERVICE_SECRET = stored.value;
+}
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));

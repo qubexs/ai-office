@@ -596,7 +596,7 @@ export function createApp(db: Db, config: Config) {
   } else {
     for (const prefix of EXTENSION_PREFIXES) {
       app.use(prefix, (req, res) => {
-        void proxyToExtensionService(req, res, config);
+        void proxyToExtensionService(req, res, config, db);
       });
     }
   }

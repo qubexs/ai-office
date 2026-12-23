@@ -21,7 +21,7 @@ await migrate(db);
 const server = createApp(db, config).listen(config.PORT, config.HOST, () => {
   console.log(`AI Office on http://${config.HOST}:${config.PORT}`);
   if (config.NODE_ENV !== "test") {
-    void ensureExtensionService(config).then((up) => {
+    void ensureExtensionService(config, db).then((up) => {
       if (up) console.log("Extension background service is running.");
       else console.warn("Extension background service is not running; extension routes will retry on demand.");
     });
