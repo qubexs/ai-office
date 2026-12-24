@@ -9,6 +9,7 @@ export interface Agent {
   id: string; title: string; job: string; purpose: string; department: string; level: string; may: string[];
   sensitive: boolean; active: boolean; builtin: boolean; manager: boolean; trust: Record<string, { level: string; streak: number }>;
   ai_provider: string; ai_model: string; ai_provider_label: string; ai_provider_active: boolean | null;
+  avatar_glb?: string;
 }
 export interface SkillCollection {
   id: number; key: string; label: string; description: string; skills: string[];
@@ -53,6 +54,7 @@ export interface DashboardData {
 }
 
 export interface ReportRow { total: number; done: number; failed: number; open: number; completionRate: number }
+export interface DocumentItem { id: number; name: string; mimeType: string; size: number; department: string; floor: string; caseId: number | null; documentType: string; uploadedBy: string; createdAt: string }
 export interface ReportsData {
   kpis: {
     totalCases: number; queuedCases: number; runningCases: number; doneCases: number; failedCases: number;

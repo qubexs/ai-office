@@ -113,7 +113,36 @@ section > h3 { margin: 22px 0 10px; }
 .kpi-card small { font-size: .78rem; }
 .report-head { padding: 16px 18px 8px; } .report-head h3 { margin: 0; }
 .report-empty { color: var(--muted); padding: 10px 18px 18px; margin: 0; }
+.report-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0; }
+.report-controls > div { display: grid; gap: 3px; margin-right: auto; }
+.report-controls > div small { color: var(--muted); }
+.report-controls label, .report-controls form { display: grid; gap: 4px; }
+.report-controls select, .report-controls input { min-width: 140px; }
+.report-controls form { grid-template-columns: minmax(130px, 1fr) auto; align-items: end; }
 .report-progress { display: inline-block; width: 62px; height: 6px; background: #e6e9f1; border-radius: 9px; overflow: hidden; margin-right: 8px; vertical-align: middle; }
+.agent-avatar-box { width: 110px; height: 110px; background: rgba(27, 157, 104, 0.08); border-radius: 10px; display: flex; align-items: center; justifyContent: center; overflow: hidden; border: 1px solid rgba(27, 157, 104, 0.2); justify-self: center; }
+.card.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) minmax(220px, auto); gap: 12px; align-items: center; }
+.stats-glb-symbol { display: flex; align-items: center; gap: 12px; background: rgba(27, 157, 104, 0.08); border: 1px solid rgba(27, 157, 104, 0.25); border-radius: 10px; padding: 10px 14px; position: relative; overflow: hidden; }
+.glb-orbit { width: 46px; height: 46px; position: relative; display: flex; align-items: center; justify-content: center; perspective: 400px; }
+.glb-symbolic-ring { position: absolute; animation: glbSpin 12s linear infinite; color: var(--ok, #1b9d68); }
+@keyframes glbSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.glb-avatar-cube { width: 26px; height: 26px; position: relative; transform-style: preserve-3d; animation: glbCubeRotate 8s ease-in-out infinite; }
+.cube-face { position: absolute; width: 26px; height: 26px; background: var(--surface, #fff); border: 1px solid var(--ok, #1b9d68); border-radius: 4px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: var(--text, #1e2433); box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+.cube-face.front  { transform: translateZ(13px); }
+.cube-face.back   { transform: rotateY(180deg) translateZ(13px); }
+.cube-face.right  { transform: rotateY(90deg) translateZ(13px); }
+.cube-face.left   { transform: rotateY(-90deg) translateZ(13px); }
+.cube-face.top    { transform: rotateX(90deg) translateZ(13px); }
+.cube-face.bottom { transform: rotateX(-90deg) translateZ(13px); }
+@keyframes glbCubeRotate {
+  0% { transform: rotateX(0deg) rotateY(0deg); }
+  50% { transform: rotateX(180deg) rotateY(360deg); }
+  100% { transform: rotateX(360deg) rotateY(720deg); }
+}
+.glb-symbol-label { display: grid; gap: 2px; }
+.glb-symbol-label strong { font-size: 13px; color: var(--text, #1e2433); }
+.glb-symbol-label small { font-size: 11px; color: var(--muted, #667085); }
+@media (max-width: 900px) { .card.stats { grid-template-columns: repeat(2, 1fr); } .stats-glb-symbol { grid-column: 1 / -1; } }
 .report-progress i { display: block; height: 100%; background: #1b9d68; border-radius: 9px; }
 .report-columns .card { margin-bottom: 16px; }
 
@@ -287,6 +316,15 @@ label.check { display: flex; align-items: center; gap: 8px; margin: .35rem 0; fo
 
 /* Settings: integrations, social channels and model prices */
 .settings-columns { align-items: start; }
+.documents-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr); gap: 16px; align-items: start; }
+.document-upload { display: grid; gap: 12px; }
+.document-upload button { justify-self: start; }
+.documents-layout table small { display: block; color: var(--muted); margin-top: 3px; }
+@media (max-width: 980px) { .documents-layout { grid-template-columns: 1fr; } }
+.integrations-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr); gap: 16px; align-items: start; }
+.integrations-extensions { min-width: 0; }
+.integrations-sidebar { display: grid; gap: 16px; min-width: 0; }
+@media (max-width: 980px) { .integrations-layout { grid-template-columns: 1fr; } }
 .branding-form { display: grid; grid-template-columns: 1fr 1.5fr auto; gap: 12px; align-items: end; }
 .brand-icon { width: 30px; height: 30px; object-fit: contain; border-radius: 8px; }
 @media (max-width: 720px) { .branding-form { grid-template-columns: 1fr; } }

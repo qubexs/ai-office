@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Level, ReportsData } from "../api";
+import { api } from "../api";
 import type { Report } from "../App";
 import { Empty, Pill, sentence } from "../ui";
 import { useData } from "../useList";
@@ -87,6 +88,13 @@ function PerformanceTable({ title, rows, empty }: {
 
 export function Reports({ levels, report }: { levels?: Level[]; report: Report }) {
   const [data] = useData<ReportsData>("/reports", report);
+  const [department, setDepartment] = useState("*");
+  const [floor, setFloor] = useState("*");
+  const [snapshotTitle, setSnapshotTitle] = useState("");
+  const [snapshotMessage, setSnapshotMessage] = useState("");
+  const departments = [...new Set(data?.byDepartment.map((row) => row.department) ?? [])].sort();
+  const filteredDepartments = data?.byDepartment.filter((row) => department === "*" || row.department === department) ?? [];
+  const filteredLocations = data?.byLocation.filter((row) => floor === "*" || row.floor === floor) ?? [];
   const [agentPageSize, setAgentPageSize] = useState(10);
   const [agentPage, setAgentPage] = useState(1);
 
@@ -123,15 +131,24 @@ export function Reports({ levels, report }: { levels?: Level[]; report: Report }
         ))}
       </div>
 
+      <section className="card report-controls">
+        <div><strong>Report scope</strong><small>Filter and save a department/level report snapshot.</small></div>
+        <label>Department<select value={department} onChange={(e) => setDepartment(e.target.value)}><option value="*">All departments</option>{departments.map((d) => <option key={d} value={d}>{sentence(d)}</option>)}</select></label>
+        <label>Level<select value={floor} onChange={(e) => setFloor(e.target.value)}><option value="*">All levels</option>{(levels ?? []).map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select></label>
+        <a className="button" href="/api/reports/export.csv">Export CSV</a>
+        <form onSubmit={async (event) => { event.preventDefault(); if (!snapshotTitle.trim()) return; try { await api("/report-snapshots", { title: snapshotTitle, department, floor, payload: { kpis: data.kpis, byDepartment: filteredDepartments, byLocation: filteredLocations } }); setSnapshotTitle(""); setSnapshotMessage("Report snapshot saved."); } catch (error) { report(error); } }}><input placeholder="Snapshot name" value={snapshotTitle} onChange={(e) => setSnapshotTitle(e.target.value)} /><button type="submit">Save</button></form>
+        {snapshotMessage && <small className="ok-text">{snapshotMessage}</small>}
+      </section>
+
       <div className="columns report-columns">
         <PerformanceTable title="Cases by department" empty="No case data yet."
-          rows={data.byDepartment.map((r) => ({ key: r.department, label: sentence(r.department), total: r.total, done: r.done, failed: r.failed, open: r.open, completionRate: r.completionRate }))} />
+          rows={filteredDepartments.map((r) => ({ key: r.department, label: sentence(r.department), total: r.total, done: r.done, failed: r.failed, open: r.open, completionRate: r.completionRate }))} />
         <PerformanceTable title="Cases by workflow" empty="No case data yet."
           rows={data.byWorkflow.map((r) => ({ key: r.workflow, label: workflowName(r.workflow), total: r.total, done: r.done, failed: r.failed, open: r.open, completionRate: r.completionRate }))} />
       </div>
 
       <PerformanceTable title="Cases by location" empty="No case data yet."
-        rows={data.byLocation.map((r) => ({ key: r.floor, label: locationName(r.floor, r.name), total: r.total, done: r.done, failed: r.failed, open: r.open, completionRate: r.completionRate }))} />
+        rows={filteredLocations.map((r) => ({ key: r.floor, label: locationName(r.floor, r.name), total: r.total, done: r.done, failed: r.failed, open: r.open, completionRate: r.completionRate }))} />
 
       <section className="card table" style={{ padding: "16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>

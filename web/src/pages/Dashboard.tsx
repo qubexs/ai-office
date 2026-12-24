@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import React, { useState, type CSSProperties } from "react";
 import type { DashboardData, Level } from "../api";
 import type { Page, Report } from "../App";
 import { Empty, kindName, Pill, sentence, when, WORKER_STATES } from "../ui";
@@ -16,6 +16,7 @@ function Bar({ value, total, tone = "ok" }: { value: number; total: number; tone
 export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; report: Report; onNavigate: (page: Page) => void }) {
   const [data] = useData<DashboardData>("/dashboard", report);
   const [moneyOpen, setMoneyOpen] = useState(false);
+  const [modelMode, setModelMode] = useState<"orbit" | "glb">("glb");
 
   // Pagination for Agents working card
   const [agentPageSize, setAgentPageSize] = useState(10);
@@ -58,6 +59,41 @@ export function Dashboard({ levels, report, onNavigate }: { levels?: Level[]; re
       {stats.map(([label, value, page]) => <button key={label} onClick={() => onNavigate(page)}>
         <strong>{value}</strong>{label}
       </button>)}
+      <div className="stats-glb-symbol" title="Click to toggle 3D model view" onClick={() => setModelMode(modelMode === "glb" ? "orbit" : "glb")}>
+        <div className="glb-orbit">
+          <svg className="glb-symbolic-ring" viewBox="0 0 64 64" width="46" height="46">
+            <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="42 20" opacity="0.6" />
+            <circle cx="32" cy="32" r="20" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="20 15" opacity="0.4" />
+          </svg>
+          {modelMode === "glb" ? (
+            <div className="glb-model-viewport" title="smartgirl.glb agent character">
+              {React.createElement("model-viewer", {
+                src: "/glb/smartgirl.glb",
+                alt: "Smart Girl Agent Character",
+                "auto-rotate": true,
+                "camera-controls": true,
+                "disable-zoom": true,
+                "interaction-prompt": "none",
+                "shadow-intensity": "1",
+                style: { width: "46px", height: "46px", background: "transparent" }
+              })}
+            </div>
+          ) : (
+            <div className="glb-avatar-cube">
+              <div className="cube-face front">AI</div>
+              <div className="cube-face back">⚡</div>
+              <div className="cube-face right">⚙</div>
+              <div className="cube-face left">📊</div>
+              <div className="cube-face top">🌐</div>
+              <div className="cube-face bottom">✨</div>
+            </div>
+          )}
+        </div>
+        <div className="glb-symbol-label">
+          <strong>Smart Girl Agent</strong>
+          <small>{running ? `${running} running` : "Background active"}</small>
+        </div>
+      </div>
     </div>
 
     <div className="columns dashboard-grid">

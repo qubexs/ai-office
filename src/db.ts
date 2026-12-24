@@ -93,6 +93,15 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     case_id INTEGER, actor TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, stored_name TEXT NOT NULL UNIQUE,
+    mime_type TEXT NOT NULL, size INTEGER NOT NULL, department TEXT NOT NULL, floor TEXT NOT NULL DEFAULT '*',
+    case_id INTEGER, document_type TEXT NOT NULL DEFAULT 'general', uploaded_by INTEGER NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(case_id) REFERENCES cases(id) ON DELETE SET NULL, FOREIGN KEY(uploaded_by) REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS report_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+    department TEXT NOT NULL DEFAULT '*', floor TEXT NOT NULL DEFAULT '*', payload TEXT NOT NULL,
+    created_by INTEGER NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(created_by) REFERENCES users(id))`,
   // Building: levels -> departments -> projects -> tasks, and the agents that do the tasks.
   `CREATE TABLE IF NOT EXISTS levels(code TEXT PRIMARY KEY, name TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS departments(id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL,
@@ -175,8 +184,8 @@ export async function migrate(db: Db): Promise<void> {
   }
   if (!agentColumns.some((c) => c.name === "ai_provider"))
     await db.run("ALTER TABLE agents ADD COLUMN ai_provider TEXT NOT NULL DEFAULT ''");
-  if (!agentColumns.some((c) => c.name === "ai_model"))
-    await db.run("ALTER TABLE agents ADD COLUMN ai_model TEXT NOT NULL DEFAULT ''");
+  if (!agentColumns.some((c) => c.name === "avatar_glb"))
+    await db.run("ALTER TABLE agents ADD COLUMN avatar_glb TEXT NOT NULL DEFAULT ''");
   const taskColumns = await db.all<{ name: string }>("PRAGMA table_info(tasks)");
   if (!taskColumns.some((c) => c.name === "proposed")) await db.run("ALTER TABLE tasks ADD COLUMN proposed BOOLEAN NOT NULL DEFAULT 0");
   await db.run("INSERT OR IGNORE INTO settings VALUES('stopped','0')");
@@ -192,11 +201,12 @@ export async function migrate(db: Db): Promise<void> {
   const [providerTemplate] = await db.all<{ ai_provider: string; ai_model: string }>(
     "SELECT ai_provider,ai_model FROM agents WHERE builtin=1 AND ai_provider<>'' ORDER BY id LIMIT 1");
   for (const [name, a] of Object.entries(AGENTS)) {
-    await db.run(`INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin,is_manager,ai_provider,ai_model) VALUES(?,?,?,?,?,?,?,1,?,?,?)`,
+    await db.run(`INSERT OR IGNORE INTO agents(id,title,job,purpose,department,may,sensitive,builtin,is_manager,ai_provider,ai_model,avatar_glb) VALUES(?,?,?,?,?,?,?,1,?,?,?,?)`,
       [name, a.title, a.job, a.purpose, a.department, JSON.stringify(a.may), a.sensitive ? 1 : 0, a.manager ? 1 : 0,
-        providerTemplate?.ai_provider ?? "", providerTemplate?.ai_model ?? ""]);
-    // Built-in agents that existed before purpose was stored get their description filled in.
+        providerTemplate?.ai_provider ?? "", providerTemplate?.ai_model ?? "", a.avatarGlb ?? ""]);
+    // Built-in agents that existed before purpose/avatar was stored get their description filled in.
     await db.run("UPDATE agents SET purpose=? WHERE id=? AND purpose=''", [a.purpose, name]);
+    await db.run("UPDATE agents SET avatar_glb=? WHERE id=? AND avatar_glb=''", [a.avatarGlb ?? "", name]);
   }
 
   // Give automatically-created locations a human-friendly name (for example, Ground

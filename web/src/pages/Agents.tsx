@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import React, { useEffect, useState, type FormEvent } from "react";
 import { api, type Agent, type AIProvider, type HireTemplate, type Level, type Me, type SkillCollection } from "../api";
 import type { Report } from "../App";
 import { Empty, hue, KIND_HINTS, KIND_NAMES, kindName, Modal, Pill, sentence } from "../ui";
@@ -7,16 +7,16 @@ import { useList } from "../useList";
 interface Draft {
   title: string; purpose: string; job: string; department: string; level: string;
   may: string[]; sensitive: boolean; active: boolean; manager: boolean;
-  ai_provider: string; ai_model: string;
+  ai_provider: string; ai_model: string; avatar_glb: string;
 }
 const fromAgent = (a: Agent): Draft => ({
   title: a.title, purpose: a.purpose ?? "", job: a.job, department: a.department, level: a.level,
   may: [...a.may], sensitive: a.sensitive, active: a.active, manager: a.manager,
-  ai_provider: a.ai_provider ?? "", ai_model: a.ai_model ?? "",
+  ai_provider: a.ai_provider ?? "", ai_model: a.ai_model ?? "", avatar_glb: a.avatar_glb ?? "",
 });
 const blank = (department: string): Draft => ({
   title: "", purpose: "", job: "", department, level: "*", may: [], sensitive: false, active: true, manager: false,
-  ai_provider: "", ai_model: "",
+  ai_provider: "", ai_model: "", avatar_glb: "/glb/smartgirl.glb",
 });
 
 type AgentTab = "profile" | "provider" | "skills";
@@ -96,7 +96,7 @@ export function Agents({ me, levels, report }: { me: Me; levels?: Level[]; repor
           <h3><span className="tag" style={{ "--hue": hue(key) } as React.CSSProperties}>{departments.get(key) ?? sentence(key)}</span></h3>
           <ul className="agents">
             {pagedAgents.filter((a) => a.department === key).map((a) => (
-              <li key={a.id} className={`card ${a.active ? "" : "off"}`}>
+              <li key={a.id} className={`card ${a.active ? "" : "off"}`} style={{ display: "grid", gridTemplateColumns: a.avatar_glb ? "1fr 110px auto" : "1fr auto", gap: "16px", alignItems: "start" }}>
                 <div className="who">
                   <strong>{a.title}</strong>{a.manager && <> <Pill tone="info">Manager</Pill></>}
                   <small className="agent-id">id: {a.id}</small>
@@ -118,7 +118,23 @@ export function Agents({ me, levels, report }: { me: Me; levels?: Level[]; repor
                   <small>{a.level === "*" ? "All locations" : levels.find((l) => l.code === a.level)?.name ?? a.level}
                     {a.sensitive && ", local model only"}</small>
                 </div>
-                <ul className="skills">
+                {a.avatar_glb ? (
+                  <div className="agent-avatar-box" title={a.title}>
+                    {React.createElement("model-viewer", {
+                      src: a.avatar_glb,
+                      "auto-rotate": true,
+                      "camera-controls": true,
+                      "disable-zoom": true,
+                      "shadow-intensity": "1",
+                      style: { width: "110px", height: "110px", background: "transparent" }
+                    })}
+                  </div>
+                ) : null}
+                <div className="side" style={{ display: "flex", gap: "8px", alignItems: "center", flexDirection: "column" }}>
+                  <Pill tone={a.active ? "ok" : "bad"}>{a.active ? "On" : "Switched off"}</Pill>
+                  {admin && <button onClick={() => setOpen(a.id)}>Manage</button>}
+                </div>
+                <ul className="skills" style={{ gridColumn: "1 / -1" }}>
                   {a.may.map((kind) => {
                     const t = a.trust[kind] ?? { level: "trainee", streak: 0 };
                     return (
@@ -134,10 +150,6 @@ export function Agents({ me, levels, report }: { me: Me; levels?: Level[]; repor
                     );
                   })}
                 </ul>
-                <div className="side">
-                  <Pill tone={a.active ? "ok" : "bad"}>{a.active ? "On" : "Switched off"}</Pill>
-                  {admin && <button onClick={() => setOpen(a.id)}>Manage</button>}
-                </div>
               </li>
             ))}
           </ul>
@@ -175,10 +187,12 @@ function AgentDialog({ agent, templates, departments, levels, report, onClose, d
   const [tab, setTab] = useState<AgentTab>("profile");
   const [providers, setProviders] = useState<AIProvider[] | null>(null);
   const [collections, setCollections] = useState<SkillCollection[] | null>(null);
+  const [glbFiles, setGlbFiles] = useState<{ name: string; path: string }[]>([]);
 
   useEffect(() => {
     api<AIProvider[]>("/ai-providers").then(setProviders).catch(report);
     api<SkillCollection[]>("/skill-collections").then(setCollections).catch(report);
+    api<{ name: string; path: string }[]>("/glb-files").then(setGlbFiles).catch(() => {});
   }, [report]);
 
   function applyTemplate(key: string) {
@@ -235,6 +249,46 @@ function AgentDialog({ agent, templates, departments, levels, report, onClose, d
             </label>
           )}
           <label>Agent title<input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} required maxLength={80} placeholder="e.g. Senior Accountant" /></label>
+          <label>3D Avatar GLB Model / Character Profile
+            <div style={{ display: "grid", gap: "8px" }}>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                <select style={{ flex: 1, minWidth: "180px" }} value={draft.avatar_glb} onChange={(e) => setDraft({ ...draft, avatar_glb: e.target.value })}>
+                  <option value="">No 3D Avatar</option>
+                  <option value="/glb/smartgirl.glb">Smart Girl (/glb/smartgirl.glb)</option>
+                  {glbFiles.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
+                </select>
+                <label className="button" style={{ cursor: "pointer", margin: 0, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <span>Upload GLB…</span>
+                  <input type="file" accept=".glb" style={{ display: "none" }} onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const form = new FormData();
+                      form.append("file", file);
+                      const res = await fetch("/api/glb-upload", { method: "POST", headers: { "x-office": "1" }, body: form });
+                      if (!res.ok) throw new Error("Upload failed");
+                      const json = await res.json() as { path: string };
+                      setDraft((d) => ({ ...d, avatar_glb: json.path }));
+                      const updated = await api<{ name: string; path: string }[]>("/glb-files");
+                      setGlbFiles(updated);
+                    } catch (err) { report(err); }
+                  }} />
+                </label>
+              </div>
+              <input value={draft.avatar_glb} onChange={(e) => setDraft({ ...draft, avatar_glb: e.target.value })} placeholder="/glb/smartgirl.glb" maxLength={250} />
+              {draft.avatar_glb && (
+                <div style={{ width: 64, height: 64, background: "#f1f3f9", borderRadius: "8px", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #e2e8f0" }}>
+                  {React.createElement("model-viewer", {
+                    src: draft.avatar_glb,
+                    "auto-rotate": true,
+                    "disable-zoom": true,
+                    style: { width: "64px", height: "64px" }
+                  })}
+                </div>
+              )}
+            </div>
+            <small className="muted">Select from available GLB models or upload a custom .glb character file to feature on the right side of this agent's card.</small>
+          </label>
           <label>Purpose<input value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} maxLength={200} placeholder="One sentence summary of what this agent does" /></label>
           <label>System instructions / job description
             <textarea value={draft.job} onChange={(e) => setDraft({ ...draft, job: e.target.value })} rows={5} required maxLength={4000} placeholder="Detailed instructions for the AI model…" />

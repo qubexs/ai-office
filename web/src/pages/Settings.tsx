@@ -786,8 +786,8 @@ export function Settings({ report }: { report: Report }) {
       )}
 
       {tab === "integrations" && (
-        <>
-          <section className="card">
+        <div className="integrations-layout">
+          <section className="card integrations-extensions">
             <div className="card-head">
               <div>
                 <h3 style={{ margin: 0 }}>Extensions</h3>
@@ -905,7 +905,7 @@ export function Settings({ report }: { report: Report }) {
             )}
           </section>
 
-          <div className="columns settings-columns" style={{ marginTop: 16 }}>
+          <div className="integrations-sidebar">
             {qrExtension ? (
               <div>
                 <div className="row" style={{ justifyContent: "flex-end", marginBottom: 6 }}>
@@ -953,7 +953,7 @@ export function Settings({ report }: { report: Report }) {
               <p className="hint">Need more services without touching <code>.env</code>? Add an <strong>extension module</strong> above — each gets its own endpoint, token, secret, events and config in SQLite. Social platforms are managed in the <button type="button" className="link-btn" onClick={() => setTab("social")}>Social Media tab</button>.</p>
             </section>
           </div>
-        </>
+        </div>
       )}
 
       {tab === "users" && (

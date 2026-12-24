@@ -10,6 +10,7 @@ import { PurchaseOrders } from "./pages/PurchaseOrders";
 import { Reports } from "./pages/Reports";
 import { Runtime } from "./pages/Runtime";
 import { Settings } from "./pages/Settings";
+import { Documents } from "./pages/Documents";
 import { Usage } from "./pages/Usage";
 import { WhatsApp as SocialMedia } from "./pages/WhatsApp";
 import { sentence } from "./ui";
@@ -18,7 +19,7 @@ import { useData, useList } from "./useList";
 export type Report = (error: unknown) => void;
 const PAGES = { building: "Building", dashboard: "Dashboard", runtime: "Runtime & nodes", approvals: "Approvals", problems: "Problems",
   cases: "Cases", agents: "Agents", reports: "Reports & KPIs", accounting: "Accounting", orders: "Purchase orders", social: "Social media",
-  usage: "AI usage & cost", settings: "Settings" };
+  usage: "AI usage & cost", documents: "Documents & files", settings: "Settings" };
 export type Page = keyof typeof PAGES;
 
 /** Menu sections, in the order people use them. A section with no visible page is hidden. */
@@ -27,7 +28,7 @@ const MENU: { title: string; pages: Page[] }[] = [
   { title: "Work", pages: ["approvals", "problems", "cases", "agents"] },
   { title: "Communication", pages: ["social"] },
   { title: "Finance", pages: ["accounting", "orders", "reports"] },
-  { title: "System", pages: ["runtime", "usage", "settings"] },
+  { title: "System", pages: ["runtime", "usage", "documents", "settings"] },
 ];
 const ICONS: Record<Page, string> = {
   dashboard: "M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z",
@@ -42,6 +43,7 @@ const ICONS: Record<Page, string> = {
   reports: "M4 19l5-6 4 3 7-9M16 7h4v4",
   runtime: "M4 6h16v5H4zM4 13h16v5H4zM7.5 8.5v.01M7.5 15.5v.01",
   usage: "M12 3v18M16 7.5C16 6 14.2 5 12 5S8 6 8 7.7c0 4 8 2.3 8 6.5 0 1.600-1.800 2.800-4 2.800s-4-1.100-4-2.600",
+  documents: "M6 3h9l3 3v15H6zM9 12h6M9 16h6M15 3v4h4",
   settings: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.200l2-1.500-2-3.400-2.300 1a7 7 0 00-2-1.200L14.300 3h-4l-.4 2.700a7 7 0 00-2 1.200l-2.300-1-2 3.400 2 1.500a7 7 0 000 2.400l-2 1.500 2 3.400 2.300-1a7 7 0 002 1.200l.4 2.700h4l.4-2.700a7 7 0 002-1.200l2.300 1 2-3.400-2-1.500c.1-.4.100-.8.100-1.200z",
 };
 const Icon = ({ page }: { page: Page }) => (
@@ -177,6 +179,7 @@ function Office({ me, reload }: { me: Me; reload: () => void }) {
           {page === "orders" && <PurchaseOrders me={me} report={report} />}
           {page === "social" && <SocialMedia me={me} levels={levels} report={report} />}
           {page === "usage" && <Usage report={report} />}
+          {page === "documents" && <Documents me={me} levels={levels} report={report} />}
           {page === "settings" && <Settings report={report} />}
         </main>
       </div>

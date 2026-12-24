@@ -2,8 +2,9 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { login, logout, session, setSessionCookie, SESSION_COOKIE } from "./auth.js";
@@ -28,6 +29,7 @@ import { createThreadsExtensionRouter } from "./threadsExtension.js";
 import { createXExtensionRouter } from "./xExtension.js";
 import { createLinkedInExtensionRouter } from "./linkedinExtension.js";
 import { createWebExtensionRouter } from "./webExtension.js";
+import multer from "multer";
 import { proxyToExtensionService } from "./extensionServiceClient.js";
 
 const COOKIE = SESSION_COOKIE;
@@ -114,10 +116,25 @@ async function moneyFlow(db: Db, where: string, args: unknown[]) {
 
 export function createApp(db: Db, config: Config) {
   const app = express();
+  const documentDir = join(process.cwd(), "data", "documents");
+  mkdirSync(documentDir, { recursive: true });
+  const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY); // number of reverse proxies in front
   const secure = config.APP_ORIGIN.startsWith("https:");
-  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: secure ? [] : null } }, hsts: secure }));
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        upgradeInsecureRequests: secure ? [] : null,
+        "img-src": ["'self'", "data:", "blob:"],
+        "connect-src": ["'self'", "blob:", "data:"],
+        "worker-src": ["'self'", "blob:"],
+        "script-src": ["'self'", "'wasm-unsafe-eval'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+    hsts: secure,
+  }));
   app.use(express.json({ limit: "100kb", verify: (req, _res, buffer) => {
     (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
   } }));
@@ -220,6 +237,50 @@ export function createApp(db: Db, config: Config) {
   app.get("/api/me", async (_req, res) => { res.json({ ...me(res), stopped: await isStopped(db) }); });
   app.get("/api/workflows", (_req, res) => {
     res.json(Object.entries(WORKFLOWS).map(([key, w]) => ({ key, title: w.title, fields: w.fields })));
+  });
+
+  app.get("/api/report-snapshots", async (_req, res) => {
+    const u = me(res);
+    res.json(await rows(db, "SELECT id,title,department,floor,created_at createdAt FROM report_snapshots WHERE created_by=? ORDER BY id DESC LIMIT 50", [u.id]));
+  });
+  app.post("/api/report-snapshots", async (req, res) => {
+    const u = me(res);
+    const body = z.object({ title: z.string().trim().min(1).max(120), department: z.string().trim().max(80).default("*"), floor: z.string().trim().max(80).default("*"), payload: z.record(z.string(), z.unknown()) }).parse(req.body);
+    const result = await exec(db, "INSERT INTO report_snapshots(title,department,floor,payload,created_by) VALUES(?,?,?,?,?)", [body.title, body.department, body.floor, JSON.stringify(body.payload), u.id]);
+    res.status(201).json({ ok: true, id: result.insertId });
+  });
+
+  app.get("/api/reports/export.csv", async (_req, res) => {
+    const u = me(res);
+    const [where, args] = scope(u);
+    const grouped = await rows<{ department: string; floor: string; total: number; done: number; failed: number; open: number }>(db,
+      `SELECT k.department,k.floor,COUNT(*) total,SUM(k.status='done') done,SUM(k.status='failed') failed,SUM(k.status IN ('queued','running')) open
+       FROM cases k WHERE ${where} GROUP BY k.department,k.floor ORDER BY k.department,k.floor`, args);
+    const csv = ["Department,Floor,Cases,Completed,Open,Failed,Completion rate", ...grouped.map((r) => {
+      const total = Number(r.total ?? 0);
+      return [r.department, r.floor, total, Number(r.done ?? 0), Number(r.open ?? 0), Number(r.failed ?? 0), total ? `${Math.round(Number(r.done ?? 0) / total * 100)}%` : "0%"]
+        .map((v) => `"${String(v).replaceAll('"', '""')}"`).join(",");
+    })].join("\n");
+    res.type("text/csv").setHeader("Content-Disposition", `attachment; filename="department-floor-report.csv"`).send(csv);
+  });
+
+  app.get("/api/glb-files", async (_req, res) => {
+    const glbDir = join(process.cwd(), "glb");
+    if (!existsSync(glbDir)) return res.json([]);
+    const files = readdirSync(glbDir).filter((f) => f.toLowerCase().endsWith(".glb")).map((f) => ({ name: f, path: `/glb/${f}` }));
+    res.json(files);
+  });
+  app.post("/api/glb-upload", documentUpload.single("file"), async (req, res) => {
+    const u = me(res);
+    if (u.role !== "admin") throw new Problem("admins only", 403);
+    const file = req.file;
+    if (!file) throw new Problem("no file uploaded");
+    const glbDir = join(process.cwd(), "glb");
+    mkdirSync(glbDir, { recursive: true });
+    const cleanName = file.originalname.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+    const targetPath = join(glbDir, cleanName);
+    writeFileSync(targetPath, file.buffer);
+    res.status(201).json({ ok: true, name: cleanName, path: `/glb/${cleanName}` });
   });
 
   app.get("/api/reports", async (_req, res) => {
@@ -336,6 +397,38 @@ export function createApp(db: Db, config: Config) {
       stopped,
       money,
     });
+  });
+
+  app.get("/api/documents", async (_req, res) => {
+    const u = me(res);
+    const conditions: string[] = [];
+    const args: unknown[] = [];
+    if (u.role === "staff") { conditions.push("(d.uploaded_by=? OR d.department=? OR d.department='*')"); args.push(u.id, u.department); }
+    else if (u.role === "approver") {
+      if (u.department !== "*") { conditions.push("d.department=?"); args.push(u.department); }
+      if (u.floor !== "*") { conditions.push("d.floor=?"); args.push(u.floor); }
+    }
+    const whereDocuments = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    res.json(await rows(db, `SELECT d.id,d.name,d.mime_type mimeType,d.size,d.department,d.floor,d.case_id caseId,d.document_type documentType,d.created_at createdAt,u.email uploadedBy FROM documents d JOIN users u ON u.id=d.uploaded_by ${whereDocuments} ORDER BY d.id DESC`, args));
+  });
+
+  app.get("/api/documents/:id/download", async (req, res) => {
+    const [document] = await rows<{ name: string; stored_name: string; mime_type: string }>(db, "SELECT name,stored_name,mime_type FROM documents WHERE id=?", [id.parse(req.params.id)]);
+    if (!document) throw new Problem("document not found", 404);
+    res.type(document.mime_type).setHeader("Content-Disposition", `attachment; filename="${basename(document.name).replaceAll('"', '')}"`).sendFile(join(documentDir, document.stored_name));
+  });
+
+  app.post("/api/documents", documentUpload.single("file"), async (req, res) => {
+    const file = req.file;
+    if (!file) throw new Problem("file is required", 400);
+    const u = me(res);
+    const body = z.object({ department: z.string().trim().min(1).max(80).default(u.department), floor: z.string().trim().min(1).max(80).default(u.floor), caseId: z.coerce.number().int().positive().optional(), documentType: z.string().trim().max(60).default("general") }).parse(req.body);
+    if (u.role === "staff" && body.department !== u.department) throw new Problem("staff can only file documents in their department", 403);
+    if (u.floor !== "*" && body.floor !== u.floor) throw new Problem("you can only file documents on your floor", 403);
+    const storedName = `${randomUUID()}-${basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    await writeFile(join(documentDir, storedName), file.buffer);
+    const result = await exec(db, "INSERT INTO documents(name,stored_name,mime_type,size,department,floor,case_id,document_type,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?)", [file.originalname, storedName, file.mimetype || "application/octet-stream", file.size, body.department, body.floor, body.caseId ?? null, body.documentType, u.id]);
+    res.status(201).json({ ok: true, id: result.insertId });
   });
 
   app.get("/api/accounting", async (_req, res) => {
@@ -626,6 +719,9 @@ export function createApp(db: Db, config: Config) {
   app.use("/api", () => { throw new Problem("not found", 404); });
 
   const web = join(fileURLToPath(new URL("..", import.meta.url)), "web", "dist");
+  app.use("/glb", express.static(join(process.cwd(), "glb")));
+  app.use("/glb", express.static(join(process.cwd(), "..", "glb")));
+
   if (existsSync(web)) app.use(express.static(web));
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
